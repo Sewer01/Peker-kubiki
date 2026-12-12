@@ -175,6 +175,14 @@ const Command = (() => {
     if (has('партия')) return { kind: 'newParty', said: said };
     if (!p && has('премия', 'премии')) return { kind: 'bonuses', said: said };
     if (!p && !r && has('итог', 'итоги', 'всего')) return { kind: 'totals', said: said };
+    // Названная строка школы без очков — по умолчанию «спасся», то есть Х, без переспрашивания.
+    if (r && r.exact && !num && !isX && !diceMode) {
+      const row = state.rounds.find(x => x.id === r.ids[0]);
+      if (row && row.kind === 'school') {
+        return { kind: 'set', pid: p ? p.id : null, rids: [row.id], value: 0, x: true, said: said };
+      }
+    }
+
     // Спрашивать «сколько очков?» только когда строка названа точно: иначе любое похожее слово
     // заставляет программу задавать вопрос и ждать ответ.
     if (r && r.exact && !num && !isX) return { kind: 'askPoints', pid: p ? p.id : null, rid: r.ids[0], said: said };

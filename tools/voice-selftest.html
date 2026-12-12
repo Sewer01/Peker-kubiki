@@ -79,6 +79,9 @@ const cases = [
   ['мария плюс пять', 'set p2 n5 5'],
   ['плюс сто', 'set NOBODY AUTO 100'],
   ['иван три кубика', 'askPoints p1 n3'],
+  ['иван пять', 'setX p1 n5'],
+  ['иван три', 'setX p1 n3'],
+  ['плюс шесть', 'set NOBODY n6 6'],
   ['собака съела кашу', 'null']
 ];
 function describe(c) {
@@ -115,7 +118,8 @@ const state2 = { players: [{ id:'p1', name:'Игрок 1' }, { id:'p2', name:'И
  ['игрок один шесть ноль', 'setX p1 n6'],
  ['игрок один пятьдесят пара двадцать', 'set p1 para 20'],
  ['игрок один четыре два кубика', 'set p1 n4 -4'],
- ['игрок один шесть', 'askPoints p1 n6'],
+ ['игрок один шесть', 'setX p1 n6'],
+ ['игрок один шесть кубиков', 'askPoints p1 n6'],
  ['игрок один', 'null']]
   .forEach(([text, want]) => {
     const got = describe(Command.parse(state2, text));
