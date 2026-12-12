@@ -11,7 +11,7 @@ const DEFAULT_ROWS = [
   { id: 'n2', name: '2', alias: ['два', 'второй', 'двойки', 'двойка', 'двести'], kind: 'school', num: 2, group: 0 },
   { id: 'n3', name: '3', alias: ['три', 'третий', 'тройки', 'триста'], kind: 'school', num: 3, group: 0 },
   { id: 'n4', name: '4', alias: ['четыре', 'четвёртый', 'четвёрки', 'четверки', 'четвёрка', 'четыреста'], kind: 'school', num: 4, group: 0 },
-  { id: 'n5', name: '5', alias: ['пять', 'пятый', 'пятёрки', 'пятьерки', 'пятёрка', 'пятьсот'], kind: 'school', num: 5, group: 0 },
+  { id: 'n5', name: '5', alias: ['пять', 'пятый', 'пятёрки', 'пятьерки', 'пятёрка', 'пятьсот', 'питёрки', 'питёрка'], kind: 'school', num: 5, group: 0 },
   { id: 'n6', name: '6', alias: ['шесть', 'шестой', 'шестёрки', 'шестерки', 'шестёрка', 'шестьсот'], kind: 'school', num: 6, group: 0 },
   { id: 'para', name: 'Пара', alias: ['одна пара'], kind: 'line', group: 1, pick: { from: 5, to: 25, step: 5 } },
   { id: 'trip', name: 'Тройка', alias: ['три одинаковых', 'три одинаковые', 'треугольник', 'треуголник'], kind: 'line', group: 1, pick: { from: 5, to: 35, step: 5 } },
