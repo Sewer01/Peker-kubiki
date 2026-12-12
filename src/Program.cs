@@ -86,9 +86,11 @@ namespace DiceScore
                 menu.Items.Add(new ToolStripSeparator());
                 menu.Items.Add("Выход", null, (s, e) => { ExitThread(); });
 
+                Icon tray = null;
+                try { tray = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
                 icon = new NotifyIcon
                 {
-                    Icon = SystemIcons.Application,
+                    Icon = tray ?? SystemIcons.Application,
                     Text = "Покер на кубиках: " + url,
                     Visible = true,
                     ContextMenuStrip = menu

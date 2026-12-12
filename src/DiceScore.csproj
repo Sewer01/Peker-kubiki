@@ -12,8 +12,9 @@
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <Deterministic>true</Deterministic>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>app.ico</ApplicationIcon>
     <Version>1.0.0</Version>
-    <Product>Кубики — 10000</Product>
+    <Product>Покер на кубиках</Product>
   </PropertyGroup>
 
   <ItemGroup>
