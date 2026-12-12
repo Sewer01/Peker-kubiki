@@ -189,6 +189,8 @@ button.danger{background:#3a1f22;border-color:#6b3236;color:#ffc9c9;margin-top:a
 .board th.pstart,.board td.pstart{border-left:5px double #9db6a8}
 .board thead th.pstart{border-left:5px double var(--acc)}
 .board td.prcell{border-left:2px solid var(--acc)}
+.board tr.sep.gold td,.board tr.sep.gold th{background:var(--acc)}
+.board tr.colprem .prcell{border-left:1px solid var(--line)}
 .board td.diff{font-size:20px;font-weight:800;text-align:center}
 .board td.diff.up{color:var(--ok)}
 .board td.diff.down{color:#ff8a72}

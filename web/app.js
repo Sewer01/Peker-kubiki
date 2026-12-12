@@ -97,7 +97,11 @@ function sanitize(s) {
       const n = parseInt(String(r.name).replace(/\D/g, ''), 10);
       r.num = isNaN(n) ? i + 1 : n;
     }
-    if (!r.pick) { const def = DEFAULT_ROWS.find(x => x.id === r.id); if (def && def.pick) r.pick = def.pick; }
+    const def = DEFAULT_ROWS.find(x => x.id === r.id);
+    if (def) {
+      if (!r.pick && def.pick) r.pick = def.pick;
+      if (def.kind === 'chance') r.name = def.name;   // «Шанс 1/2» из старого сохранения → «Шанс»
+    }
   });
   s.bank = s.bank || {};
   s.settings = Object.assign({}, DEFAULT_SETTINGS, s.settings || {});
@@ -392,8 +396,8 @@ function render() {
     h += '</tr>';
   });
 
-  // премия за колонку (полосу) — сразу после Покера
-  h += sepRow(perPlayer);
+  // премия за колонку (полосу) — сразу после Покера, отбита жёлтой линией
+  h += sepRow(perPlayer, true);
   h += '<tr class="colprem"><th class="rowhead" title="Премия за первое закрытие колонки целиком: максимум в колонке">Премия колонки</th>';
   state.players.forEach((p, pi) => {
     for (let s = 0; s < strips; s++) h += colPremiumCell(p, s, pr);
@@ -402,7 +406,7 @@ function render() {
   h += '</tr>';
 
   // итоги: по полосам, а в колонке премий — сумма самих премий
-  h += sepRow(perPlayer);
+  h += sepRow(perPlayer, true);
   h += '<tr class="total"><th class="rowhead" title="Очки каждой полосы; в клетке «пр.» — сумма премий">Итог полос</th>';
   state.players.forEach((p, pi) => {
     for (let s = 0; s < strips; s++) {
@@ -415,24 +419,16 @@ function render() {
   });
   h += '</tr>';
 
-  // итог партии — разница относительно лидера: сразу видно, кто сколько выигрывает
-  const totals = state.players.map(p => partyTotal(p.id));
-  const leadVal = Math.max.apply(null, totals);
-  const rivals = totals.filter(v => v < leadVal);
-  const leadGap = rivals.length ? leadVal - Math.max.apply(null, rivals) : 0;
-  h += '<tr class="total"><th class="rowhead" title="Относительно лидера партии: у лидера плюс (отрыв), у остальных минус (отставание)">Итог партии</th>';
+  // итоги партии и всех партий — разница относительно среднего: в сумме у всех ноль
+  const diffs = zeroSum(state.players.map(p => partyTotal(p.id)));
+  const gDiffs = zeroSum(state.players.map(p => grand(p.id)));
+  h += '<tr class="total"><th class="rowhead" title="Разница относительно среднего по партии: у всех игроков в сумме ноль">Итог партии</th>';
   state.players.forEach((p, pi) => {
-    const t = partyTotal(p.id);
-    const diff = t === leadVal ? leadGap : t - leadVal;
-    const cls = 'cell readonly diff' + (pi ? ' pstart' : '') + (diff > 0 ? ' up' : diff < 0 ? ' down' : '');
-    h += '<td class="' + cls + '" colspan="' + perPlayer + '" title="очки ' + t +
-      (pr.premia[p.id] > 0 ? ', из них премии ' + pr.premia[p.id] : '') + '">' +
-      (diff > 0 ? '+' : diff < 0 ? '-' : '0') + (diff === 0 ? '' : Math.abs(diff)) +
-      '<span class="absg">всего ' + t + '</span></td>';
+    h += diffCell(diffs[pi], partyTotal(p.id), perPlayer, (pi ? ' pstart' : ''));
   });
-  h += '</tr><tr class="grand"><th class="rowhead">Всего с прошлых партий</th>';
+  h += '</tr><tr class="grand"><th class="rowhead" title="Разница относительно среднего по всем партиям: у всех игроков в сумме ноль">Всего с прошлых партий</th>';
   state.players.forEach((p, pi) => {
-    h += '<td class="cell readonly' + (pi ? ' pstart' : '') + (grand(p.id) === max ? ' lead' : '') + '" colspan="' + perPlayer + '">' + grand(p.id) + '</td>';
+    h += diffCell(gDiffs[pi], grand(p.id), perPlayer, (pi ? ' pstart' : '') + (grand(p.id) === max ? ' lead' : ''));
   });
   h += '</tr></tbody>';
   t.innerHTML = h;
@@ -453,7 +449,9 @@ function render() {
   $('#hintExample').textContent = p ? p.name + ', 4, минус восемь' : 'имя, поле, очки';
 }
 
-function sepRow(span) { return '<tr class="sep"><th class="rowhead"></th><td colspan="' + span * state.players.length + '"></td></tr>'; }
+function sepRow(span, gold) {
+  return '<tr class="sep' + (gold ? ' gold' : '') + '"><th class="rowhead"></th><td colspan="' + span * state.players.length + '"></td></tr>';
+}
 
 function cellHtml(p, r, s, pr, turn) {
   const c = cellOf(p.id, r.id, s);
@@ -521,6 +519,28 @@ function rowHint(r, pr) {
 }
 
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+// Разница относительно среднего: у всех игроков в сумме выходит ноль.
+function zeroSum(values) {
+  const n = values.length;
+  if (!n) return [];
+  const mean = values.reduce((a, b) => a + b, 0) / n;
+  const out = values.map(v => Math.round(v - mean));
+  const rest = -out.reduce((a, b) => a + b, 0);       // что потеряли при округлении
+  if (rest) {
+    let idx = 0, best = -1;
+    out.forEach((v, i) => { if (Math.abs(v) > best) { best = Math.abs(v); idx = i; } });
+    out[idx] += rest;
+  }
+  return out;
+}
+
+function diffCell(diff, total, span, extraCls) {
+  const txt = (diff > 0 ? '+' : diff < 0 ? '-' : '±') + (diff === 0 ? '' : Math.abs(diff));
+  const cls = 'cell readonly diff' + (diff > 0 ? ' up' : diff < 0 ? ' down' : '') + (extraCls || '');
+  return '<td class="' + cls + '" colspan="' + span + '" title="очки ' + total + '">' + txt +
+    '<span class="absg">всего ' + total + '</span></td>';
+}
 
 /* ---------------- ввод ---------------- */
 function setScore(pid, rid, strip, value, source, isX) {
