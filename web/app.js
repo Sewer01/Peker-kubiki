@@ -20,8 +20,8 @@ const DEFAULT_ROWS = [
   { id: 'full', name: 'Фул', alias: ['три плюс два', 'фулл', 'фулл хаус', 'три и два'], kind: 'line', group: 2, pick: { from: 5, to: 60, step: 5 } },
   { id: 'small', name: 'Малый стрит', alias: ['малый', 'маленький стрит'], kind: 'line', group: 3, pick: { list: [15, 30] } },
   { id: 'big', name: 'Большой стрит', alias: ['большой'], kind: 'line', group: 3, pick: { list: [20, 40] } },
-  { id: 'chance1', name: 'Шанс 1', alias: ['шанс', 'шанс один'], kind: 'chance', group: 4, pick: { from: 5, to: 30, step: 5 } },
-  { id: 'chance2', name: 'Шанс 2', alias: ['шанс', 'шанс два'], kind: 'chance', group: 4, pick: { from: 5, to: 30, step: 5 } },
+  { id: 'chance1', name: 'Шанс', alias: ['шанс', 'шанс один'], kind: 'chance', group: 4, pick: { from: 5, to: 30, step: 5 } },
+  { id: 'chance2', name: 'Шанс', alias: ['шанс', 'шанс два'], kind: 'chance', group: 4, pick: { from: 5, to: 30, step: 5 } },
   { id: 'poker', name: 'Покер', alias: [], kind: 'line', group: 5, pick: { rows: [[55, 60, 65, 70, 75, 80], [110, 120, 130, 140, 150, 160]] } }
 ];
 
@@ -34,7 +34,8 @@ const DEFAULT_SETTINGS = {
   linePremiumFixed: 10,
   chancePremium: false,   // давать ли премию за ряды «Шанс»
   killOnNegative: true,   // минус лишает премий
-  killOnX: true           // X (прокол) вне школы лишает премий
+  killOnX: true,          // X (прокол) вне школы лишает премий
+  fillDir: 'ltr'          // в какую сторону идут полосы: ltr — слева направо, rtl — справа налево
 };
 
 function defaultState() {
@@ -163,11 +164,39 @@ const filledCount = (pid) => entryRows().reduce((a, r) => {
   for (let s = 0; s < N(); s++) if (cellOf(pid, r.id, s)) a++;
   return a;
 }, 0);
+// Порядок полос: слева направо или справа налево — куда идём при автоматическом выборе клетки.
+const stripOrder = () => {
+  const a = [];
+  for (let s = 0; s < N(); s++) a.push(s);
+  return state.settings.fillDir === 'rtl' ? a.reverse() : a;
+};
 const firstEmptyStrip = (pid, rid) => {
-  for (let s = 0; s < N(); s++) if (!cellOf(pid, rid, s)) return s;
+  const list = stripOrder();
+  for (let i = 0; i < list.length; i++) if (!cellOf(pid, rid, list[i])) return list[i];
   return -1;
 };
 const nextEmptyRow = (pid) => entryRows().find(r => firstEmptyStrip(pid, r.id) >= 0);
+
+// Куда попадёт запись: группа «шанс» заполняется колонками (сверху вниз, потом следующая полоса),
+// остальные строки — первая пустая полоса строки.
+function targetCell(pid, rids) {
+  const list = (rids && rids.length ? rids.map(roundById).filter(Boolean) : entryRows());
+  const chance = list.length > 1 && list.every(r => r.kind === 'chance');
+  const order = stripOrder();
+  if (chance) {
+    for (let i = 0; i < order.length; i++) {
+      for (let j = 0; j < list.length; j++) {
+        if (!cellOf(pid, list[j].id, order[i])) return { rid: list[j].id, strip: order[i] };
+      }
+    }
+    return null;
+  }
+  for (let j = 0; j < list.length; j++) {
+    const s = firstEmptyStrip(pid, list[j].id);
+    if (s >= 0) return { rid: list[j].id, strip: s };
+  }
+  return null;
+}
 
 // Полный расчёт: клетки, закрытие строк, премии строк, штрафы полос, итог.
 function calc(force) {
@@ -309,11 +338,18 @@ function turnCell() {
     ? state.players.map((p, i) => state.players[(i + chanceFilled) % state.players.length])
     : state.players;
 
-  for (const r of rows) {
-    const list = r.kind === 'chance' ? playersInOrder : state.players;
+  // Подряд идущие «шансы» — одна группа: она заполняется колонками (сверху вниз, затем следующая полоса)
+  const units = [];
+  rows.forEach(r => {
+    const last = units[units.length - 1];
+    if (r.kind === 'chance' && last && last.chance) last.rows.push(r);
+    else units.push({ chance: r.kind === 'chance', rows: [r] });
+  });
+  for (const u of units) {
+    const list = u.chance ? playersInOrder : state.players;
     for (const p of list) {
-      const s = firstEmptyStrip(p.id, r.id);
-      if (s >= 0) return { pid: p.id, rid: r.id, strip: s };
+      const t = targetCell(p.id, u.rows.map(r => r.id));
+      if (t) return { pid: p.id, rid: t.rid, strip: t.strip };
     }
   }
   return null;
@@ -437,7 +473,7 @@ function premiumCell(p, r, pr) {
   const w = pr.byRow[r.id];
   const st = pr.row[p.id + '|' + r.id];
   let txt, cls = 'cell readonly prcell';
-  if (r.kind === 'chance' && !state.settings.chancePremium) return '<td class="cell readonly prcell na" title="в «шанс» премия не ставится">·</td>';
+  if (r.kind === 'chance' && !state.settings.chancePremium) return '<td class="cell readonly prcell xmark" title="в «шанс» премия не ставится">X</td>';
   const dead = pr.deadRow[p.id + '|' + r.id];
   if (dead) return '<td class="cell readonly prcell xmark" title="премия строки снята: ' + dead + ' в этой строке">X</td>';
   if (w && w.pid === p.id) { txt = '+' + w.value; cls += ' won'; }
@@ -768,15 +804,15 @@ function applyCommand(text) {
   }
   switch (c.kind) {
     case 'set': {
-      let rid = null;
-      if (c.rids && c.rids.length) {
-        rid = c.rids.find(id => firstEmptyStrip(c.pid, id) >= 0) || c.rids[0];
-      } else { const r = nextEmptyRow(c.pid); rid = r ? r.id : null; }
-      if (!rid) { toast('У ' + playerById(c.pid).name + ' все поля заполнены', true); speak('все поля заполнены'); break; }
-      const strip = firstEmptyStrip(c.pid, rid);
-      if (strip < 0) { toast('Строка «' + roundById(rid).name + '» у ' + playerById(c.pid).name + ' заполнена — правь кликом', true); speak('строка заполнена'); break; }
-      if (!Command.valueAllowed(state, rid, c.value, c.x)) { rejectValue(roundById(rid), c.value); break; }
-      setScore(c.pid, rid, strip, c.value, 'голос', c.x);
+      const t = targetCell(c.pid, c.rids);
+      if (!t) {
+        const what = (c.rids && c.rids.length) ? 'строка «' + roundById(c.rids[0]).name + '»' : 'лист';
+        toast('У ' + playerById(c.pid).name + ' ' + what + ' заполнена — правь кликом', true);
+        speak('уже заполнено');
+        break;
+      }
+      if (!Command.valueAllowed(state, t.rid, c.value, c.x)) { rejectValue(roundById(t.rid), c.value); break; }
+      setScore(c.pid, t.rid, t.strip, c.value, 'голос', c.x);
       break;
     }
     case 'undo': if (undo()) { log('отменено', 'ok'); speak('отменено'); } break;

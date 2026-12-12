@@ -139,6 +139,11 @@
       <div class="rules">
         <label>Сколько полос (попыток) на каждую строку
           <span><input type="number" id="setStrips" min="1" max="8" step="1"> полос в поле каждого игрока</span></label>
+        <label>В какую сторону идут полосы
+          <span class="seg small">
+            <button data-rule="fillDir" data-val="ltr">слева направо</button>
+            <button data-rule="fillDir" data-val="rtl">справа налево</button>
+          </span></label>
         <label>Премия за первое заполнение ряда школы
           <span><input type="number" id="setSchoolStep" min="0" step="1"> × номер ряда (5, 10, 15 … 30)</span></label>
         <label>Премия за другие линии

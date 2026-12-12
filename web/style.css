@@ -185,10 +185,10 @@ button.danger{background:#3a1f22;border-color:#6b3236;color:#ffc9c9;margin-top:a
 .board tr.grand td,.board tr.grand th{height:38px;font-size:19px}
 .board td.cell.next::after{font-size:9px}
 
-/* жирный разделитель между игроками */
-.board th.pstart,.board td.pstart{border-left:3px solid #86a294}
-.board thead th.pstart{border-left:3px solid var(--acc)}
-.board td.prcell{border-left:2px solid #45614f}
+/* между игроками — двойная линия, колонку премий отделяем жёлтой */
+.board th.pstart,.board td.pstart{border-left:5px double #9db6a8}
+.board thead th.pstart{border-left:5px double var(--acc)}
+.board td.prcell{border-left:2px solid var(--acc)}
 .board td.diff{font-size:20px;font-weight:800;text-align:center}
 .board td.diff.up{color:var(--ok)}
 .board td.diff.down{color:#ff8a72}
