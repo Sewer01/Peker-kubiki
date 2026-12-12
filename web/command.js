@@ -5,7 +5,36 @@ const Command = (() => {
     'очки', 'очков', 'поле', 'премия', 'премии', 'икс', 'минус',
     'плюс', 'малый', 'маленький', 'большой', 'стрит', 'пара', 'пары', 'две', 'тройка',
     'каре', 'покер', 'шанс', 'первый', 'второй', 'третий', 'четвёртый', 'четвертый',
-    'пятый', 'шестой', 'кубик', 'кубика', 'кубиков', 'школа', 'фул', 'фулл', 'хаус', 'прокол'];
+    'пятый', 'шестой', 'кубик', 'кубика', 'кубиков', 'школа', 'фул', 'фулл', 'хаус', 'прокол',
+    'крест', 'закрыть', 'закрылся', 'закрыт', 'нуль'];
+
+  // Слова, означающие «икс» (пустая клетка с нулём очков).
+  const X_WORDS = ['икс', 'х', 'крест', 'закрыть', 'закрылся', 'закрыт', 'ноль', 'нуль', 'прокол'];
+
+  const DIGIT_WORDS = ['', 'один', 'два', 'три', 'четыре', 'пять', 'шесть', 'семь', 'восемь', 'девять'];
+  const ORDINAL_WORDS = ['', 'первый', 'второй', 'третий', 'четвёртый', 'пятый', 'шестой', 'седьмой', 'восьмой', 'девятый'];
+
+  // Как имя произносится вслух: «Игрок 1» — это и «игрок 1», и «игрок один», и «игрок первый».
+  function spokenNames(name) {
+    const n = String(name || '').trim();
+    const out = [];
+    const push = (v) => { if (v && out.indexOf(v) < 0) out.push(v); };
+    push(n);
+    const byDigit = (repl) => n.replace(/\d+/g, d => {
+      const v = parseInt(d, 10);
+      return (v >= 1 && v <= 9) ? repl[v] : (RU.toWords ? RU.toWords(v) : String(v));
+    });
+    push(byDigit(DIGIT_WORDS));
+    push(byDigit(ORDINAL_WORDS));
+    // имя могут написать словами: «Игрок один» → принимаем и «игрок 1»
+    let asDigit = n;
+    Object.keys(DIGIT_WORDS).forEach(k => {
+      if (!DIGIT_WORDS[k]) return;
+      asDigit = asDigit.replace(new RegExp('\\b' + DIGIT_WORDS[k] + '\\b', 'gi'), k);
+    });
+    push(asDigit);
+    return out;
+  }
 
   function roundPhrases(r) {
     const list = [r.name];
@@ -16,7 +45,7 @@ const Command = (() => {
   // Слова, которые разрешаем распознаванию: имена, поля, числительные, служебные команды.
   function grammarWords(state) {
     const words = [];
-    state.players.forEach(p => words.push(p.name));
+    state.players.forEach(p => spokenNames(p.name).forEach(v => words.push(v)));
     state.rounds.forEach(r => { if (r.kind !== 'total') roundPhrases(r).forEach(p => words.push(p)); });
     EXTRA.forEach(w => words.push(w));
     RU.WORDS.forEach(w => words.push(w));
@@ -76,18 +105,27 @@ const Command = (() => {
     if (!tokens.length) return null;
     const has = (...ws) => ws.some(w => tokens.includes(w));
     const said = tokens.join(' ');
-    const isX = has('икс', 'х');
+    const isX = X_WORDS.some(w => tokens.includes(w));
 
-    const p = findBest(tokens, state.players.map(x => ({ id: x.id, phrases: [x.name] })));
-    const r = matchRound(tokens, state.rounds);
+    const p = findBest(tokens, state.players.map(x => ({ id: x.id, phrases: spokenNames(x.name) })));
+    // слово из имени («игрок ОДИН») не должно утаскивать поле «1»: ищем поле без tokens имени
+    const tokensWoPlayer = tokens.slice();
+    if (p) for (let i = p.idx; i < p.idx + (p.len || 1); i++) tokensWoPlayer[i] = '';
+    const r = matchRound(tokensWoPlayer, state.rounds);
 
-    const rest = tokens.slice();
+    const rest = tokensWoPlayer.slice();
     [r, p].forEach(m => {
       if (!m) return;
       const from = m.idx, len = m.len || 1;
       for (let i = from; i < from + len; i++) rest[i] = '';
     });
-    const num = RU.parseNumber(rest.filter(Boolean));
+    // очки берём из того, что сказано ПОСЛЕ названия поля: «игрок один пятьдесят пара двадцать» = 20
+    const after = r ? r.idx + (r.len || 1) : 0;
+    const tail = [], head = [];
+    rest.forEach((tk, i) => { if (tk) (i >= after ? tail : head).push(tk); });
+    let num = RU.parseNumber(tail);
+    if (!num) num = RU.parseNumber(head);
+    if (!num) num = RU.parseNumber(rest.filter(Boolean));
 
     // «четвёрка, два кубика» — в школе можно называть количество кубиков, очки посчитаем сами
     const diceMode = has('кубик', 'кубика', 'кубиков');
@@ -117,5 +155,5 @@ const Command = (() => {
     return null;
   }
 
-  return { parse, grammarWords, roundPhrases, EXTRA };
+  return { parse, grammarWords, roundPhrases, spokenNames, EXTRA, X_WORDS };
 })();

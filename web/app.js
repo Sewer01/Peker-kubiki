@@ -702,8 +702,37 @@ function bindRules() {
 /* ---------------- голос ---------------- */
 function syncGrammar() { Voice.setGrammar(Command.grammarWords(state)); }
 
+let pendingAsk = null;   // программа спросила «сколько очков» — ждём короткий ответ
+
+// Короткий ответ без имени игрока: «крест», «ноль», «закрыть», «двадцать», «три кубика».
+function answerToPending(text) {
+  if (!pendingAsk) return null;
+  const tokens = RU.norm(text).split(' ').filter(Boolean);
+  if (!tokens.length) return null;
+  if (Command.X_WORDS.some(w => tokens.includes(w))) return { x: true, value: 0 };
+  const num = RU.parseNumber(tokens);
+  if (!num) return null;
+  const row = roundById(pendingAsk.rid);
+  if (row && row.kind === 'school' && tokens.some(t => ['кубик', 'кубика', 'кубиков'].includes(t))) {
+    const n = Math.max(0, Math.min(5, num.value));
+    return { x: n === 3, value: (n - 3) * (row.num || 1) };
+  }
+  return { x: false, value: Math.max(-9999, Math.min(999999, num.value)) };
+}
+
 function applyCommand(text) {
   const c = Command.parse(state, text);
+  if (c && c.kind !== 'askPoints') pendingAsk = null;
+  if (!c || c.kind === 'askPoints') {
+    const a = (pendingAsk && Date.now() - pendingAsk.t < 30000) ? answerToPending(text) : null;
+    if (a) {
+      const q = pendingAsk, strip = firstEmptyStrip(q.pid, q.rid);
+      pendingAsk = null;
+      if (strip >= 0) { setScore(q.pid, q.rid, strip, a.value, 'голос', a.x); return; }
+      toast('У ' + playerById(q.pid).name + ' строка «' + roundById(q.rid).name + '» заполнена', true);
+      return;
+    }
+  }
   if (!c) {
     if (state.voice.wake) { log('пропущено (не назвал игрока): ' + text); return; }
     log('не понял: ' + text, 'err'); speak('не понял'); toast('Не понял: «' + text + '»', true); return;
@@ -725,7 +754,11 @@ function applyCommand(text) {
     case 'reset': resetTotals('голос'); break;
     case 'totals': announceTotals(); break;
     case 'bonuses': announcePremium(); break;
-    case 'askPoints': toast('Сколько очков — «' + roundById(c.rid).name + '»?', true); speak('сколько очков'); break;
+    case 'askPoints':
+      pendingAsk = { pid: c.pid, rid: c.rid, t: Date.now() };
+      toast('Сколько очков в «' + roundById(c.rid).name + '»? Скажи число или «крест».', true);
+      speak('сколько очков? назови число или скажи крест');
+      break;
   }
 }
 
