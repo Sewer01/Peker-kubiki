@@ -335,14 +335,33 @@ const grand = (pid) => (Number(state.bank[pid]) || 0) + partyTotal(pid);
 
 // Чей сейчас ход: игрок, идущий после того, кто вносил последнюю запись.
 // Пока в партии нет ни одной записи — хода нет, писать может любой.
+// Последняя внесённая запись: её и только её можно править или очищать.
+function lastCellRef() {
+  let best = null;
+  Object.keys(state.cells).forEach(k => {
+    const c = state.cells[k], t = c && c.t ? c.t : 0;
+    if (c && (!best || t > best.t)) best = { k: k, t: t };
+  });
+  if (!best) return null;
+  const parts = best.k.split('|');
+  return { pid: parts[0], rid: parts[1], strip: Number(parts[2]) };
+}
+
+function editableCell(pid, rid, strip) {
+  const l = lastCellRef();
+  return !!l && l.pid === pid && l.rid === rid && l.strip === strip;
+}
+
+function onlyLastEdit() {
+  toast('Править и очищать можно только последнюю запись', true);
+  speak('можно править только последнюю запись');
+  log('отклонено: правка не последней записи', 'err');
+}
+
 function turnPlayer() {
   const list = state.players;
   if (!list.length) return null;
-  let last = null;
-  Object.keys(state.cells).forEach(k => {
-    const c = state.cells[k], t = c && c.t ? c.t : 0;
-    if (!last || t > last.t) last = { pid: k.split('|')[0], t: t };
-  });
+  const last = lastCellRef();
   if (!last) return null;
   const i = list.findIndex(p => p.id === last.pid);
   if (i < 0) return null;
@@ -432,11 +451,19 @@ function render() {
   const gDiffs = zeroSum(state.players.map(p => grand(p.id)));
   h += '<tr class="total"><th class="rowhead" title="Разница относительно среднего по партии: у всех игроков в сумме ноль">Итог партии</th>';
   state.players.forEach((p, pi) => {
-    h += diffCell(diffs[pi], partyTotal(p.id), perPlayer, (pi ? ' pstart' : ''));
+    const t = partyTotal(p.id);
+    h += diffCell(diffs[pi], t, perPlayer, (pi ? ' pstart' : ''),
+      'очки ' + t + ' = ' + sheetPoints(p.id) + ' по колонкам + ' + premiumOf(p.id) + ' премий' +
+      ' (по строкам ' + pr.rowPrems[p.id] + ', по колонкам ' + pr.colPrems[p.id] + ');' +
+      ' средняя по партии ' + Math.round(state.players.reduce((a, q) => a + partyTotal(q.id), 0) / state.players.length) +
+      ', разница ' + (diffs[pi] > 0 ? '+' : '') + diffs[pi]);
   });
   h += '</tr><tr class="grand"><th class="rowhead" title="Разница относительно среднего по всем партиям: у всех игроков в сумме ноль">Всего с прошлых партий</th>';
   state.players.forEach((p, pi) => {
-    h += diffCell(gDiffs[pi], grand(p.id), perPlayer, (pi ? ' pstart' : '') + (grand(p.id) === max ? ' lead' : ''));
+    const g = grand(p.id);
+    h += diffCell(gDiffs[pi], g, perPlayer, (pi ? ' pstart' : '') + (grand(p.id) === max ? ' lead' : ''),
+      'очки ' + g + ' = ' + (Number(state.bank[p.id]) || 0) + ' с прошлых партий + ' + partyTotal(p.id) +
+      ' эта партия; разница ' + (gDiffs[pi] > 0 ? '+' : '') + gDiffs[pi]);
   });
   h += '</tr></tbody>';
   t.innerHTML = h;
@@ -467,7 +494,7 @@ function cellHtml(p, r, s, pr) {
   const neg = c && !c.x && (Number(c.v) || 0) < 0;
   const cls = ['cell', s === 0 ? 'pstart' : '', c ? 'set' : 'empty', isX ? (r.kind === 'school' ? 'schoolx' : 'xmark') : '',
     neg ? 'neg' : ''].join(' ');
-  const txt = !c ? '·' : (isX ? 'X' : c.v);
+  const txt = !c ? '' : (isX ? 'X' : c.v);
   const label = esc(p.name) + ', ' + esc(r.name) + ', полоса ' + (s + 1) +
     (c ? (isX ? ', икс' : ', ' + c.v) : ', пусто');
   return '<td class="' + cls + '" data-p="' + p.id + '" data-r="' + r.id + '" data-s="' + s +
@@ -527,10 +554,12 @@ function rowHint(r, pr) {
 
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 
-// Разница относительно среднего: у всех игроков в сумме выходит ноль.
+// Разница, у которой сумма по всем игрокам равна нулю.
+// Для двух игроков — полная разница между ними (+N и −N), для трёх и больше — относительно среднего.
 function zeroSum(values) {
   const n = values.length;
   if (!n) return [];
+  if (n === 2) { const d = values[0] - values[1]; return [d, -d]; }
   const mean = values.reduce((a, b) => a + b, 0) / n;
   const raw = values.map(v => v - mean);
   const out = raw.map(v => Math.floor(v));
@@ -540,10 +569,10 @@ function zeroSum(values) {
   return out;
 }
 
-function diffCell(diff, total, span, extraCls) {
+function diffCell(diff, total, span, extraCls, tip) {
   const txt = diff === 0 ? '0' : (diff > 0 ? '+' : '-') + Math.abs(diff);
   const cls = 'cell readonly diff' + (diff > 0 ? ' up' : diff < 0 ? ' down' : '') + (extraCls || '');
-  return '<td class="' + cls + '" colspan="' + span + '" title="очки ' + total + '">' + txt +
+  return '<td class="' + cls + '" colspan="' + span + '" title="' + esc(tip || ('очки ' + total)) + '">' + txt +
     '<span class="absg">всего ' + total + '</span></td>';
 }
 
@@ -570,6 +599,7 @@ function setScore(pid, rid, strip, value, source, isX) {
       k = key(pid, rid, strip); prev = state.cells[k];
     }
   }
+  if (prev && !editableCell(pid, rid, strip)) { onlyLastEdit(); return false; }
   const r = roundById(rid);
   if (prev && !!prev.x === !!isX && (!isX && Number(prev.v) === Number(value))) return true;
   snapshot();
@@ -607,6 +637,7 @@ function openPad(pid, rid, strip) {
   if (!r) return;
   pad.p = pid; pad.r = rid; pad.s = strip;
   const c = cellOf(pid, rid, strip);
+  if (c && !editableCell(pid, rid, strip)) { onlyLastEdit(); return; }   // правим только последнюю запись
   pad.txt = c && !c.x ? String(c.v) : '';
   $('#padPlayer').textContent = playerById(pid).name;
   $('#padRound').textContent = r.name + ' · полоса ' + (strip + 1);
@@ -670,6 +701,7 @@ function closePad() { $('#padOverlay').classList.add('hidden'); }
 function clearCell(pid, rid, strip) {
   const k = key(pid, rid, strip);
   if (!state.cells[k]) { toast('Ячейка и так пустая'); return false; }
+  if (!editableCell(pid, rid, strip)) { onlyLastEdit(); return false; }
   snapshot();
   delete state.cells[k];
   save(); render();
