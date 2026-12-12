@@ -27,7 +27,7 @@ const ROWS = [
   { id:'trip', name:'Тройка', alias:['три одинаковых','три одинаковые','треугольник','треуголник'], kind:'line', pick:{ from:5, to:35, step:5 } },
   { id:'kare', name:'Каре', alias:['четыре одинаковых','четыре одинаковые','квадрат'], kind:'line', pick:{ from:5, to:50, step:5 } },
   { id:'twopair', name:'Две пары', alias:[], kind:'line', pick:{ from:5, to:50, step:5 } },
-  { id:'full', name:'Фул', alias:['три плюс два','фулл','фулл хаус','три и два'], kind:'line', pick:{ from:5, to:60, step:5 } },
+  { id:'full', name:'Фул', alias:['три плюс два','два плюс три','три и два','два и три','три два','два три','фулл','фулл хаус'], kind:'line', pick:{ from:5, to:60, step:5 } },
   { id:'small', name:'Малый стрит', alias:['малый','маленький стрит'], kind:'line', pick:{ list:[15,30] } },
   { id:'big', name:'Большой стрит', alias:['большой'], kind:'line', pick:{ list:[20,40] } },
   { id:'chance1', name:'Шанс', alias:['шанс','шанс один','сумма'], kind:'chance', pick:{ from:5, to:30, step:5 } },
@@ -87,6 +87,14 @@ const cases = [
   ['иван двести', 'setX p1 n2'],
   ['мария четыреста', 'setX p2 n4'],
   ['пятьсот', 'setX NOBODY n5'],
+  ['сергей два плюс три сорок', 'set p3 full 40'],
+  ['иван два и три десять', 'set p1 full 10'],
+  ['иван два три сорок', 'set p1 full 40'],
+  ['сергей три два пятнадцать', 'set p3 full 15'],
+  ['иван покер вычеркнуть', 'setX p1 poker'],
+  ['иван покер вычеркиваем', 'setX p1 poker'],
+  ['покер отказываюсь', 'setX NOBODY poker'],
+  ['мария малый убираем', 'setX p2 small'],
   ['собака съела кашу', 'null']
 ];
 function describe(c) {
