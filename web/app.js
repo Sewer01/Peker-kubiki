@@ -45,7 +45,7 @@ function defaultState() {
     rounds: DEFAULT_ROWS.map(r => Object.assign({}, r, { alias: r.alias.slice() })),
     cells: {}, bank: {}, lastInput: null,
     settings: Object.assign({}, DEFAULT_SETTINGS),
-    voice: { mode: 'auto', tts: true, deviceId: '' }
+    voice: { mode: 'auto', tts: true, wake: true, deviceId: '' }
   };
 }
 
@@ -912,6 +912,12 @@ function applyCommand(text) {
   const c = Command.parse(state, text);
   // голое число сразу после вопроса «сколько очков» — это ответ на вопрос, а не новая клетка
   if (c && c.kind === 'set' && !c.rids && pendingAsk && Date.now() - pendingAsk.t < 30000) c.kind = 'ignore';
+  // Настройка «обязательно называть игрока»: без имени команду не выполняем — так стол не
+  // реагирует на фоновый шум. Ответ на вопрос «сколько очков?» и вопросы «премии»/«итоги» не в счёт.
+  if (state.voice.wake !== false && c && !c.pid && c.kind !== 'ignore' && c.kind !== 'totals' && c.kind !== 'bonuses') {
+    log('пропущено, нужно имя игрока: ' + text);
+    return;
+  }
   if (c && (c.kind === 'set' || c.kind === 'askPoints') && !c.pid) {
     const tp = turnPlayer();
     if (!tp) {
@@ -1110,6 +1116,7 @@ function bind() {
     state.voice.mode = b.dataset.engine; save(); paintEngine(Voice.info()); Voice.setMode(b.dataset.engine);
   }));
   $('#chkTts').addEventListener('change', e => { state.voice.tts = e.target.checked; save(); });
+  $('#chkWake').addEventListener('change', e => { state.voice.wake = e.target.checked; save(); });
   $('#btnUndo').addEventListener('click', () => undoCommand());
   $('#btnNewParty').addEventListener('click', () => newParty());
   $('#btnResetTotals').addEventListener('click', () => resetTotals());
@@ -1157,6 +1164,7 @@ async function boot() {
   await load();
   buildChips(); bind(); render(); renderSettings();
   $('#chkTts').checked = state.voice.tts !== false;
+  $('#chkWake').checked = state.voice.wake !== false;
   Voice.init({
     text: (t) => {
       $('#heardText').textContent = t;
