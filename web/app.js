@@ -43,7 +43,7 @@ function defaultState() {
     version: 4, party: 1, seq: 1,
     players: [{ id: 'p1', name: 'Игрок 1' }, { id: 'p2', name: 'Игрок 2' }],
     rounds: DEFAULT_ROWS.map(r => Object.assign({}, r, { alias: r.alias.slice() })),
-    cells: {}, bank: {},
+    cells: {}, bank: {}, lastInput: null,
     settings: Object.assign({}, DEFAULT_SETTINGS),
     voice: { mode: 'auto', tts: true, wake: true, deviceId: '' }
   };
@@ -101,9 +101,11 @@ function sanitize(s) {
     if (def) {
       if (!r.pick && def.pick) r.pick = def.pick;
       if (def.kind === 'chance') r.name = def.name;   // «Шанс 1/2» из старого сохранения → «Шанс»
+      def.alias.forEach(a => { if (r.alias.indexOf(a) < 0) r.alias.push(a); });  // новые слова подтягиваются в старую партию
     }
   });
   s.bank = s.bank || {};
+  s.lastInput = (s.lastInput && s.lastInput.pid) ? s.lastInput : null;
   s.settings = Object.assign({}, DEFAULT_SETTINGS, s.settings || {});
   s.settings.strips = Math.max(1, Math.min(8, Number(s.settings.strips) || 6));
   s.voice = Object.assign(d.voice, s.voice || {});
@@ -154,6 +156,29 @@ function undo() {
   Object.assign(state, JSON.parse(undoStack.pop()));
   save(); render(); renderSettings();
   return true;
+}
+
+// Крайний ввод храним в самих данных, поэтому «отмена» работает и после перезапуска программы.
+function rollbackLast() {
+  const l = state.lastInput;
+  if (!l || !l.pid) return false;
+  const p = playerById(l.pid), r = roundById(l.rid), k = key(l.pid, l.rid, l.strip);
+  if (!p || !r) { state.lastInput = null; return false; }
+  if (!state.cells[k]) { state.lastInput = null; save(); render(); return false; }
+  if (l.had) state.cells[k] = { v: l.had.v, x: !!l.had.x, t: state.seq++ }; else delete state.cells[k];
+  state.lastInput = null;
+  save(); render();
+  log('отменён крайний ввод: ' + p.name + ', ' + r.name + ' (полоса ' + (l.strip + 1) + ')', 'ok');
+  speak(p.name + ', отменено');
+  return true;
+}
+
+// Один и тот же откат — и для кнопки, и для слова «отмена».
+function undoCommand() {
+  closePad();
+  if (undoStack.length) { if (undo()) { log('отменено: крайний ввод', 'ok'); speak('отменено'); } return; }
+  if (rollbackLast()) return;
+  toast('Отменять нечего', true); speak('отменять нечего'); log('отмена: нечего отменять', 'err');
 }
 
 /* ---------------- правила ---------------- */
@@ -391,6 +416,7 @@ function render() {
   const t = $('#board');
   const strips = N();
   const turnPid = turnPlayer();
+  const lastCell = lastCellRef();      // её можно править — подсветим
   const rows = entryRows();
   const max = Math.max.apply(null, state.players.map(p => grand(p.id)).concat([-Infinity]));
   const perPlayer = strips + 1;
@@ -415,7 +441,7 @@ function render() {
     group = r.group;
     h += '<tr><th class="rowhead">' + esc(r.name) + rowHint(r, pr) + '</th>';
     state.players.forEach(p => {
-      for (let s = 0; s < strips; s++) h += cellHtml(p, r, s, pr);
+      for (let s = 0; s < strips; s++) h += cellHtml(p, r, s, pr, lastCell);
       h += premiumCell(p, r, pr);
     });
     h += '</tr>';
@@ -479,7 +505,7 @@ function render() {
 
   $('#partyLabel').textContent = 'партия ' + state.party + ' · премия: ' +
     state.players.map(p => p.name + ' ' + (pr.premia[p.id] > 0 ? pr.premia[p.id] : '—')).join(', ');
-  $('#btnUndo').disabled = !undoStack.length;
+  $('#btnUndo').disabled = !(undoStack.length || state.lastInput);
   const p = state.players[0];
   $('#hintExample').textContent = p ? p.name + ', 4, минус восемь' : 'имя, поле, очки';
 }
@@ -488,15 +514,16 @@ function sepRow(span, gold) {
   return '<tr class="sep' + (gold ? ' gold' : '') + '"><th class="rowhead"></th><td colspan="' + span * state.players.length + '"></td></tr>';
 }
 
-function cellHtml(p, r, s, pr) {
+function cellHtml(p, r, s, pr, last) {
   const c = cellOf(p.id, r.id, s);
   const isX = c && c.x;
   const neg = c && !c.x && (Number(c.v) || 0) < 0;
+  const isLast = !!c && !!last && last.pid === p.id && last.rid === r.id && last.strip === s;
   const cls = ['cell', s === 0 ? 'pstart' : '', c ? 'set' : 'empty', isX ? (r.kind === 'school' ? 'schoolx' : 'xmark') : '',
-    neg ? 'neg' : ''].join(' ');
+    neg ? 'neg' : '', isLast ? 'last' : ''].join(' ');
   const txt = !c ? '' : (isX ? 'X' : c.v);
   const label = esc(p.name) + ', ' + esc(r.name) + ', полоса ' + (s + 1) +
-    (c ? (isX ? ', икс' : ', ' + c.v) : ', пусто');
+    (c ? (isX ? ', икс' : ', ' + c.v) : ', пусто') + (isLast ? ', последняя — её можно править' : '');
   return '<td class="' + cls + '" data-p="' + p.id + '" data-r="' + r.id + '" data-s="' + s +
     '" tabindex="0" role="button" aria-label="' + label + '">' + txt + '</td>';
 }
@@ -603,6 +630,7 @@ function setScore(pid, rid, strip, value, source, isX) {
   const r = roundById(rid);
   if (prev && !!prev.x === !!isX && (!isX && Number(prev.v) === Number(value))) return true;
   snapshot();
+  state.lastInput = { pid: pid, rid: rid, strip: strip, had: prev ? { v: prev.v, x: !!prev.x } : null };
   state.cells[k] = { v: isX ? 0 : Number(value) || 0, x: !!isX, t: state.seq++ };
   save(); render();
   const cell = $('#board td.cell[data-p="' + pid + '"][data-r="' + rid + '"][data-s="' + strip + '"]');
@@ -704,6 +732,7 @@ function clearCell(pid, rid, strip) {
   if (!editableCell(pid, rid, strip)) { onlyLastEdit(); return false; }
   snapshot();
   delete state.cells[k];
+  state.lastInput = null;
   save(); render();
   log('ячейка очищена: ' + playerById(pid).name + ', ' + roundById(rid).name + ' (полоса ' + (strip + 1) + ')', 'ok');
   speak('очищено');
@@ -905,7 +934,7 @@ function applyCommand(text) {
       setScore(c.pid, t.rid, t.strip, c.value, 'голос', c.x);
       break;
     }
-    case 'undo': if (undo()) { log('отменено', 'ok'); speak('отменено'); } break;
+    case 'undo': undoCommand(); break;
     case 'newParty': newParty('голос'); break;
     case 'reset': resetTotals('голос'); break;
     case 'totals': announceTotals(); break;
@@ -934,6 +963,7 @@ function newParty(source) {
   snapshot();
   state.players.forEach(p => { state.bank[p.id] = (Number(state.bank[p.id]) || 0) + partyTotal(p.id); });
   state.cells = {};
+  state.lastInput = null;
   state.party++;
   save(); render();
   log('партия закрыта, общий счёт обновлён', 'ok');
@@ -1050,7 +1080,7 @@ function bind() {
   }));
   $('#chkTts').addEventListener('change', e => { state.voice.tts = e.target.checked; save(); });
   $('#chkWake').addEventListener('change', e => { state.voice.wake = e.target.checked; save(); });
-  $('#btnUndo').addEventListener('click', () => undo());
+  $('#btnUndo').addEventListener('click', () => undoCommand());
   $('#btnNewParty').addEventListener('click', () => newParty());
   $('#btnResetTotals').addEventListener('click', () => resetTotals());
   $('#btnSettings').addEventListener('click', () => { renderSettings(); showTab('players'); $('#setOverlay').classList.remove('hidden'); });
@@ -1077,7 +1107,7 @@ function bind() {
     if (e.target && /INPUT|TEXTAREA/.test(e.target.tagName)) return;
     if (!$('#setOverlay').classList.contains('hidden')) { if (e.key === 'Escape') $('#btnSetClose').click(); return; }
     if ($('#padOverlay').classList.contains('hidden')) {
-      if (e.key === 'z' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); undo(); }
+      if (e.key === 'z' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); undoCommand(); }
       if (e.key === ' ' && e.altKey) { e.preventDefault(); Voice.toggle(); }
       return;
     }
