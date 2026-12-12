@@ -14,14 +14,22 @@ $pipArgb    = [System.Drawing.Color]::FromArgb(255, 244, 248, 240)
 # Кубик с пятью точками. Картинку сохраняем внутри функции: Bitmap не должен
 # уходить наружу через вывод функции — GDI+ потом отказывается с ним работать.
 function Draw-Die {
-    param([int]$size, [string]$outFile = "", [switch]$AsBytes)
+    param([int]$size, [string]$outFile = "", [switch]$AsBytes, [switch]$FullBleed)
 
     $bmp = [System.Drawing.Bitmap]::new($size, $size)
     $g = [System.Drawing.Graphics]::FromImage($bmp)
     $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
     $g.Clear([System.Drawing.Color]::Transparent)
 
-    $pad = [int]([math]::Max(2, $size * 0.06))
+    # maskable-иконка: фон на всю площадь, кубик уменьшен — launcher-ы обрезают край
+    if ($FullBleed) {
+        $bg = [System.Drawing.SolidBrush]::new($bgArgb)
+        $g.FillRectangle($bg, 0, 0, $size, $size)
+        $bg.Dispose()
+    }
+
+    $padRatio = if ($FullBleed) { 0.24 } else { 0.06 }
+    $pad = [int]([math]::Max(2, $size * $padRatio))
     $x = $pad; $y = $pad; $w = $size - 2 * $pad; $h = $size - 2 * $pad
     $radius = [int]($size * 0.22)
     $d = $radius * 2
@@ -32,8 +40,11 @@ function Draw-Die {
     $path.AddArc($x, $y + $h - $d, $d, $d, 90, 90)
     $path.CloseFigure()
 
-    $brushBg = [System.Drawing.SolidBrush]::new($bgArgb)
-    $g.FillPath($brushBg, $path)
+    if (-not $FullBleed) {
+        $brushBg = [System.Drawing.SolidBrush]::new($bgArgb)
+        $g.FillPath($brushBg, $path)
+        $brushBg.Dispose()
+    }
     $pen = [System.Drawing.Pen]::new($accentArgb, [single]([math]::Max(2, $size * 0.055)))
     $g.DrawPath($pen, $path)
 
@@ -54,7 +65,7 @@ function Draw-Die {
     }
     if ($outFile) { $bmp.Save($outFile, [System.Drawing.Imaging.ImageFormat]::Png) }
 
-    $pen.Dispose(); $brushBg.Dispose(); $brushPip.Dispose(); $path.Dispose(); $g.Dispose(); $bmp.Dispose()
+    $pen.Dispose(); $brushPip.Dispose(); $path.Dispose(); $g.Dispose(); $bmp.Dispose()
     if ($AsBytes) { return ,$result }
 }
 
@@ -85,6 +96,7 @@ function New-Ico {
 
 Draw-Die -size 512 -outFile (Join-Path $web "favicon.png")
 Draw-Die -size 64 -outFile (Join-Path $web "favicon-64.png")
+Draw-Die -size 512 -outFile (Join-Path $web "favicon-maskable.png") -FullBleed
 
 $images = @()
 foreach ($s in @(16, 24, 32, 48, 64, 128, 256)) {

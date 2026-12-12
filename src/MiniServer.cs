@@ -14,6 +14,8 @@ namespace DiceScore
     public sealed class MiniServer : IDisposable
     {
         const int BasePort = 48117;
+        public static bool AllowLan = false;   // --lan: пускать в игру по сети (планшет на столе)
+        readonly IPAddress bind;
         readonly TcpListener listener;
         readonly string webRoot;
         readonly string stateFile;
@@ -30,17 +32,35 @@ namespace DiceScore
             this.webRoot = webRoot;
             this.stateFile = stateFile;
             this.vosk = vosk;
-            Port = PickPort(BasePort);
-            listener = new TcpListener(IPAddress.Loopback, Port);
+            bind = AllowLan ? IPAddress.Any : IPAddress.Loopback;
+            Port = PickPort(bind, BasePort);
+            listener = new TcpListener(bind, Port);
         }
 
-        static int PickPort(int start)
+        /// <summary>Адреса, по которым игру видно с планшета (пусто, если --lan не задан).</summary>
+        public string[] LanUrls()
+        {
+            var list = new List<string>();
+            if (!AllowLan) return list.ToArray();
+            try
+            {
+                foreach (var a in Dns.GetHostAddresses(Dns.GetHostName()))
+                {
+                    if (a.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(a))
+                        list.Add("http://" + a + ":" + Port + "/");
+                }
+            }
+            catch (Exception) { }
+            return list.ToArray();
+        }
+
+        static int PickPort(IPAddress where, int start)
         {
             for (int p = start; p < start + 20; p++)
             {
                 try
                 {
-                    var probe = new TcpListener(IPAddress.Loopback, p);
+                    var probe = new TcpListener(where, p);
                     probe.Start(); probe.Stop();
                     return p;
                 }

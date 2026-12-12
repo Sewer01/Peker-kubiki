@@ -212,3 +212,27 @@ button.danger{background:#3a1f22;border-color:#6b3236;color:#ffc9c9;margin-top:a
 .meter.big{height:22px}
 .meter-fill{height:100%;width:0%;background:linear-gradient(90deg,#3fae6f,#d8c14a 70%,#d8643f);transition:width .08s linear}
 #micList{width:100%;padding:9px;background:#12211a;color:var(--txt);border:1px solid var(--line);border-radius:8px}
+
+/* ---------------- планшет и телефон ---------------- */
+@media (max-width:1024px){
+  body{overflow:auto;-webkit-text-size-adjust:100%}
+  main{flex-direction:column;overflow:visible}
+  .board-wrap{overflow:visible;padding:10px}
+  aside{width:100%;border-left:0;border-top:1px solid var(--line);max-height:none}
+  header{padding:8px 10px;flex-wrap:wrap}
+  .brand .dice{font-size:26px}
+  .brand b{font-size:16px}
+  .board td.cell{height:44px;min-width:42px;font-size:15px}
+  .board th.rowhead{width:112px;font-size:13px}
+  .board tr.strips th{top:0}
+  .keys button{height:58px}
+  .pickrow button{height:52px}
+  button.mic{padding:18px;font-size:20px}
+  button{touch-action:manipulation}
+}
+@media (max-width:720px){
+  .board td.cell{height:40px;min-width:34px;font-size:13px}
+  .board th.rowhead{width:88px;font-size:12px}
+  .badge.warn{display:none}
+  .hint{font-size:13px}
+}

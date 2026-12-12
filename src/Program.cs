@@ -15,6 +15,7 @@ namespace DiceScore
         static string logFile;
         static string dataDir;
         static string url = "";
+        static string[] lanUrls = new string[0];
 
         [STAThread]
         static void Main(string[] args)
@@ -47,6 +48,8 @@ namespace DiceScore
                 return;
             }
 
+            MiniServer.AllowLan = Array.IndexOf(args, "--lan") >= 0;
+
             string webRoot = FindUp(baseDir, "web");
             if (webRoot == null) { Fatal("Рядом с программой нет папки web с файлом index.html"); return; }
 
@@ -59,6 +62,9 @@ namespace DiceScore
             File.WriteAllText(Path.Combine(dataDir, "port.txt"), server.Port.ToString());
             url = "http://127.0.0.1:" + server.Port + "/";
             Log("сервер на " + url + ", web=" + webRoot + ", модель=" + (modelDir ?? "нет"));
+            lanUrls = server.LanUrls();
+            foreach (var lan in lanUrls) Log("для планшета: " + lan);
+            if (MiniServer.AllowLan && lanUrls.Length == 0) Log("--lan включён, но сетевой адрес не найден");
 
             if (Array.IndexOf(args, "--no-browser") < 0) OpenBrowser(url);
 
@@ -83,6 +89,12 @@ namespace DiceScore
             {
                 var menu = new ContextMenuStrip();
                 menu.Items.Add("Открыть окно игры", null, (s, e) => OpenBrowser(url));
+                if (lanUrls.Length > 0)
+                    menu.Items.Add("Адрес для планшета", null, (s, e) => MessageBox.Show(
+                        string.Join(Environment.NewLine, lanUrls) + Environment.NewLine + Environment.NewLine +
+                        "Открой этот адрес в Chrome на планшете и выбери «Установить приложение»." + Environment.NewLine +
+                        "Если страница не открывается — разреши программе сеть в брандмауэре Windows.",
+                        "Покер на кубиках", MessageBoxButtons.OK, MessageBoxIcon.Information));
                 menu.Items.Add(new ToolStripSeparator());
                 menu.Items.Add("Выход", null, (s, e) => { ExitThread(); });
 
