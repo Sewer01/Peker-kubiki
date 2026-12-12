@@ -131,6 +131,27 @@ const Command = (() => {
     // «четвёрка, два кубика» — в школе можно называть количество кубиков, очки посчитаем сами
     const diceMode = has('кубик', 'кубика', 'кубиков');
 
+    // «плюс три» или «минус три» без названия строки — это строка школы 3 со знаком
+    if (!r && num && !diceMode) {
+      const abs = Math.abs(num.value);
+      if ((num.value < 0 || has('плюс')) && abs >= 1 && abs <= 9) {
+        const row = state.rounds.find(x => x.kind === 'school' && Number(x.num) === abs);
+        if (row) return { kind: 'set', pid: p ? p.id : null, rids: [row.id], value: num.value, x: false, said: said };
+      }
+    }
+
+    // «минус три» / «плюс три»: слово числа само называет строку школы, а знак задаёт очки
+    if (!num && r) {
+      const signIdx = Math.max(tokens.lastIndexOf('минус'), tokens.lastIndexOf('плюс'));
+      if (signIdx >= 0 && signIdx === r.idx - 1) {
+        const row = state.rounds.find(x => x.id === r.ids[0]);
+        if (row && row.kind === 'school') {
+          const v = (tokens[signIdx] === 'минус' ? -1 : 1) * (Math.abs(Number(row.num) || 0));
+          return { kind: 'set', pid: p ? p.id : null, rids: [row.id], value: v, x: false, said: said };
+        }
+      }
+    }
+
     // Имя игрока обязательно только до первой записи партии: дальше ход и так известен (см. app.js).
     if (r && (num || isX)) {
       const row = state.rounds.find(x => x.id === r.ids[0]);
@@ -159,8 +180,15 @@ const Command = (() => {
   }
 
   // Список допустимых очков строки (те же значения, что на экране ручного выбора).
+  // В школе допустимы только очки, которые получаются из 0, 1, 2, 4 или 5 кубиков.
+  function schoolValues(r) {
+    const n = Math.abs(Number(r.num) || 1);
+    return [-3 * n, -2 * n, -n, n, 2 * n];
+  }
+
   function pickList(r) {
-    if (!r || !r.pick) return null;
+    if (!r) return null;
+    if (r.kind === 'school') return schoolValues(r);
     const p = r.pick;
     if (p.rows) return p.rows.reduce((a, row) => a.concat(row), []);
     if (p.list) return p.list.slice();
@@ -172,15 +200,15 @@ const Command = (() => {
     return null;
   }
 
-  // Голосом можно называть только допустимые очки: школа считает сама, X всегда можно.
+  // Голосом можно называть только допустимые очки: школа — свои значения, остальные строки — свой список.
   function valueAllowed(state, rid, value, isX) {
     if (isX) return true;
     const r = (state.rounds || []).find(x => x.id === rid);
-    if (!r || r.kind === 'school') return true;
+    if (!r) return true;
     const list = pickList(r);
     if (!list || !list.length) return true;
     return list.indexOf(Number(value)) >= 0;
   }
 
-  return { parse, grammarWords, roundPhrases, spokenNames, pickList, valueAllowed, EXTRA, X_WORDS };
+  return { parse, grammarWords, roundPhrases, spokenNames, pickList, schoolValues, valueAllowed, EXTRA, X_WORDS };
 })();

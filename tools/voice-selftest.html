@@ -71,6 +71,12 @@ const cases = [
   ['крест', 'setX NOBODY AUTO'],
   ['треугольник', 'askPoints NOBODY trip'],
   ['премии двадцать', 'bonuses'],
+  ['минус три', 'set NOBODY n3 -3'],
+  ['плюс три', 'set NOBODY n3 3'],
+  ['иван минус четыре', 'set p1 n4 -4'],
+  ['мария плюс пять', 'set p2 n5 5'],
+  ['плюс сто', 'set NOBODY AUTO 100'],
+  ['иван три кубика', 'askPoints p1 n3'],
   ['собака съела кашу', 'null']
 ];
 function describe(c) {
@@ -126,7 +132,9 @@ const state2 = { players: [{ id:'p1', name:'Игрок 1' }, { id:'p2', name:'И
 // Голосом можно называть только те очки, что предлагаются для ручного ввода
 [['para', 20, true], ['para', 22, false], ['small', 30, true], ['small', 25, false],
  ['poker', 130, true], ['poker', 100, false], ['n4', -8, true], ['twopair', 45, true],
- ['chance1', 35, false], ['big', 40, true]]
+ ['chance1', 35, false], ['big', 40, true],
+  ['n4', -7, false], ['n4', 8, true], ['n6', 12, true], ['n6', 18, false], ['n3', 3, true],
+  ['n1', 2, true], ['n1', 3, false], ['n2', 0, false], ['n5', -10, true], ['n5', -11, false]]
   .forEach(([rid, val, want]) => {
     const got = Command.valueAllowed(state, rid, val, false);
     const ok = got === want;

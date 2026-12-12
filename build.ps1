@@ -7,7 +7,7 @@ param(
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $pub  = Join-Path $root "build\app"
-$out  = Join-Path $root "dist\Кубики 10000"
+$out  = Join-Path $root "dist\Покер на кубиках"
 
 if (-not $DotNet) {
     $cand = @(
@@ -36,7 +36,8 @@ if (-not (Test-Path (Join-Path $root "model\vosk-model-small-ru-0.22\am\final.md
 if (Test-Path $out) { Remove-Item $out -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $out | Out-Null
 # В пакете — только файл программы и папки: весь .NET и Vosk упакованы внутрь exe.
-Copy-Item (Join-Path $pub "DiceScore.exe") $out -Force
+# exe переименовываем в человеческое имя: содержимое от имени не зависит.
+Copy-Item (Join-Path $pub "DiceScore.exe") (Join-Path $out "Покер на кубиках.exe") -Force
 Get-ChildItem $pub -File | Where-Object { $_.Name -ne "createdump.exe" -and $_.Extension -eq ".dll" } |
     Copy-Item -Destination $out -Force
 Copy-Item (Join-Path $root "web") (Join-Path $out "web") -Recurse -Force

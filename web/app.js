@@ -881,8 +881,10 @@ function answerToPending(text) {
 // Очки, которых нет в списке строки: не записываем, подсказываем допустимые.
 function rejectValue(row, value) {
   const list = Command.pickList(row) || [];
-  toast('В «' + row.name + '» столько нет. Есть: ' + list.join(', '), true);
-  speak('столько очков нет, есть ' + list.join(', '));
+  const how = row.kind === 'school' ? ' Можно назвать количество кубиков: «четыре кубика».' : '';
+  const words = list.map(v => (v < 0 ? 'минус ' : '') + RU.toWords(Math.abs(v))).join(', ');
+  toast('В «' + row.name + '» столько нет. Есть: ' + list.join(', ') + how, true);
+  speak('столько очков нет, есть ' + words);
   log('отклонено: ' + row.name + ' = ' + value + ' (таких очков нет)', 'err');
 }
 
@@ -1139,7 +1141,7 @@ async function boot() {
   syncGrammar();
   paintEngine(Voice.info());
   if (serverOk) setInterval(() => fetch('/api/ping').catch(() => { }), 4000);
-  if (!serverOk) toast('Программа запущена не через DiceScore.exe: офлайн-голос и сохранение в файл недоступны', true);
+  if (!serverOk) toast('Программа запущена не через свой файл: офлайн-голос и сохранение в файл недоступны', true);
   else if (stateRebuilt) toast('Сетка изменилась: теперь по 6 полос на строку — старая партия очищена, имена игроков остались');
   if (window.speechSynthesis) speechSynthesis.getVoices();
 }

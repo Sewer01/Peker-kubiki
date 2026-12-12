@@ -1,5 +1,5 @@
 ﻿# Скачивает офлайн-модель распознавания Vosk (русский, маленькая ~91 МБ)
-# и раскладывает её в .\model рядом с DiceScore.exe. Нужна один раз.
+# и раскладывает её в .\model рядом с программой. Нужна один раз.
 # Запуск: powershell -NoProfile -ExecutionPolicy Bypass -File tools\get-model.ps1
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot

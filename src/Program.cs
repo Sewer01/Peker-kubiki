@@ -48,7 +48,7 @@ namespace DiceScore
             }
 
             string webRoot = FindUp(baseDir, "web");
-            if (webRoot == null) { Fatal("Рядом с DiceScore.exe нет папки web с файлом index.html"); return; }
+            if (webRoot == null) { Fatal("Рядом с программой нет папки web с файлом index.html"); return; }
 
             string modelDir = FindModel(baseDir);
             vosk = modelDir != null ? new VoskEngine(modelDir) : null;
@@ -89,7 +89,7 @@ namespace DiceScore
                 icon = new NotifyIcon
                 {
                     Icon = SystemIcons.Application,
-                    Text = "Кубики — 10000: " + url,
+                    Text = "Покер на кубиках: " + url,
                     Visible = true,
                     ContextMenuStrip = menu
                 };
@@ -245,7 +245,7 @@ namespace DiceScore
 
         static void Fatal(string message)
         {
-            MessageBox.Show(message, "Кубики — 10000", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(message, "Покер на кубиках", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 }
