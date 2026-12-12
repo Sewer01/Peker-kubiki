@@ -18,7 +18,7 @@ const DEFAULT_ROWS = [
   { id: 'kare', name: 'Каре', alias: ['четыре одинаковых', 'четыре одинаковые', 'квадрат'], kind: 'line', group: 1, pick: { from: 5, to: 50, step: 5 } },
   { id: 'twopair', name: 'Две пары', alias: ['два плюс два', 'два и два', 'два два'], kind: 'line', group: 2, pick: { from: 5, to: 50, step: 5 } },
   { id: 'full', name: 'Фул', alias: ['три плюс два', 'два плюс три', 'три и два', 'два и три', 'три два', 'два три', 'фулл', 'фулл хаус'], kind: 'line', group: 2, pick: { from: 5, to: 60, step: 5 } },
-  { id: 'small', name: 'Малый стрит', alias: ['малый', 'маленький стрит'], kind: 'line', group: 3, pick: { list: [15, 30] } },
+  { id: 'small', name: 'Малый стрит', alias: ['малый', 'маленький стрит', 'малыш'], kind: 'line', group: 3, pick: { list: [15, 30] } },
   { id: 'big', name: 'Большой стрит', alias: ['большой'], kind: 'line', group: 3, pick: { list: [20, 40] } },
   { id: 'chance1', name: 'Шанс', alias: ['шанс', 'шанс один', 'сумма'], kind: 'chance', group: 4, pick: { from: 5, to: 30, step: 5 } },
   { id: 'chance2', name: 'Шанс', alias: ['шанс', 'шанс два', 'сумма'], kind: 'chance', group: 4, pick: { from: 5, to: 30, step: 5 } },
