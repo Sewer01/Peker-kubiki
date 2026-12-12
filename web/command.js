@@ -6,7 +6,8 @@ const Command = (() => {
     'плюс', 'малый', 'маленький', 'большой', 'стрит', 'пара', 'пары', 'две', 'тройка',
     'каре', 'покер', 'шанс', 'первый', 'второй', 'третий', 'четвёртый', 'четвертый',
     'пятый', 'шестой', 'кубик', 'кубика', 'кубиков', 'школа', 'фул', 'фулл', 'хаус', 'прокол',
-    'крест', 'закрыть', 'закрылся', 'закрыт', 'нуль'];
+    'крест', 'закрыть', 'закрылся', 'закрыт', 'нуль',
+    'треугольник', 'треуголник', 'квадрат', 'одинаковые', 'одинаковых', 'сумма'];
 
   // Слова, означающие «икс» (пустая клетка с нулём очков).
   const X_WORDS = ['икс', 'х', 'крест', 'закрыть', 'закрылся', 'закрыт', 'ноль', 'нуль', 'прокол'];
@@ -130,7 +131,8 @@ const Command = (() => {
     // «четвёрка, два кубика» — в школе можно называть количество кубиков, очки посчитаем сами
     const diceMode = has('кубик', 'кубика', 'кубиков');
 
-    if (p && r && (num || isX)) {
+    // Имя игрока обязательно только до первой записи партии: дальше ход и так известен (см. app.js).
+    if (r && (num || isX)) {
       const row = state.rounds.find(x => x.id === r.ids[0]);
       let value = isX ? 0 : Math.max(-9999, Math.min(999999, num.value));
       let x = !!isX;
@@ -139,11 +141,12 @@ const Command = (() => {
         x = n === 3;                       // три кубика номинала = спасся, Х и 0 очков
         value = (n - 3) * (row.num || 1);
       }
-      return { kind: 'set', pid: p.id, rids: r.ids, value: value, x: x, said: said };
+      return { kind: 'set', pid: p ? p.id : null, rids: r.ids, value: value, x: x, said: said };
     }
-    if (p && !r && (num || isX)) {
+    if (!r && (num || isX) && !has('премия', 'премии', 'итог', 'итоги', 'всего', 'партия', 'сброс',
+      'сбросить', 'отмена', 'отменить', 'отмени', 'откат', 'забудь')) {
       const value = isX ? 0 : Math.max(-9999, Math.min(999999, num.value));
-      return { kind: 'set', pid: p.id, rids: null, value: value, x: !!isX, said: said };
+      return { kind: 'set', pid: p ? p.id : null, rids: null, value: value, x: !!isX, said: said };
     }
 
     if (has('отмена', 'отменить', 'отмени', 'откат', 'ошибся', 'забудь')) return { kind: 'undo', said: said };
@@ -151,7 +154,7 @@ const Command = (() => {
     if (has('партия')) return { kind: 'newParty', said: said };
     if (!p && has('премия', 'премии')) return { kind: 'bonuses', said: said };
     if (!p && !r && has('итог', 'итоги', 'всего')) return { kind: 'totals', said: said };
-    if (p && r && !num && !isX) return { kind: 'askPoints', pid: p.id, rid: r.ids[0], said: said };
+    if (r && !num && !isX) return { kind: 'askPoints', pid: p ? p.id : null, rid: r.ids[0], said: said };
     return null;
   }
 

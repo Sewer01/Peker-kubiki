@@ -14,14 +14,14 @@ const DEFAULT_ROWS = [
   { id: 'n5', name: '5', alias: ['пять', 'пятый', 'пятёрки', 'пятьерки', 'пятёрка'], kind: 'school', num: 5, group: 0 },
   { id: 'n6', name: '6', alias: ['шесть', 'шестой', 'шестёрки', 'шестерки', 'шестёрка'], kind: 'school', num: 6, group: 0 },
   { id: 'para', name: 'Пара', alias: ['одна пара'], kind: 'line', group: 1, pick: { from: 5, to: 25, step: 5 } },
-  { id: 'trip', name: 'Тройка', alias: ['три одинаковых'], kind: 'line', group: 1, pick: { from: 5, to: 35, step: 5 } },
-  { id: 'kare', name: 'Каре', alias: ['четыре одинаковых'], kind: 'line', group: 1, pick: { from: 5, to: 50, step: 5 } },
+  { id: 'trip', name: 'Тройка', alias: ['три одинаковых', 'три одинаковые', 'треугольник', 'треуголник'], kind: 'line', group: 1, pick: { from: 5, to: 35, step: 5 } },
+  { id: 'kare', name: 'Каре', alias: ['четыре одинаковых', 'четыре одинаковые', 'квадрат'], kind: 'line', group: 1, pick: { from: 5, to: 50, step: 5 } },
   { id: 'twopair', name: 'Две пары', alias: [], kind: 'line', group: 2, pick: { from: 5, to: 50, step: 5 } },
   { id: 'full', name: 'Фул', alias: ['три плюс два', 'фулл', 'фулл хаус', 'три и два'], kind: 'line', group: 2, pick: { from: 5, to: 60, step: 5 } },
   { id: 'small', name: 'Малый стрит', alias: ['малый', 'маленький стрит'], kind: 'line', group: 3, pick: { list: [15, 30] } },
   { id: 'big', name: 'Большой стрит', alias: ['большой'], kind: 'line', group: 3, pick: { list: [20, 40] } },
-  { id: 'chance1', name: 'Шанс', alias: ['шанс', 'шанс один'], kind: 'chance', group: 4, pick: { from: 5, to: 30, step: 5 } },
-  { id: 'chance2', name: 'Шанс', alias: ['шанс', 'шанс два'], kind: 'chance', group: 4, pick: { from: 5, to: 30, step: 5 } },
+  { id: 'chance1', name: 'Шанс', alias: ['шанс', 'шанс один', 'сумма'], kind: 'chance', group: 4, pick: { from: 5, to: 30, step: 5 } },
+  { id: 'chance2', name: 'Шанс', alias: ['шанс', 'шанс два', 'сумма'], kind: 'chance', group: 4, pick: { from: 5, to: 30, step: 5 } },
   { id: 'poker', name: 'Покер', alias: [], kind: 'line', group: 5, pick: { rows: [[55, 60, 65, 70, 75, 80], [110, 120, 130, 140, 150, 160]] } }
 ];
 
@@ -859,8 +859,21 @@ function rejectValue(row, value) {
 
 function applyCommand(text) {
   const c = Command.parse(state, text);
+  // голое число сразу после вопроса «сколько очков» — это ответ на вопрос, а не новая клетка
+  if (c && c.kind === 'set' && !c.rids && pendingAsk && Date.now() - pendingAsk.t < 30000) c.kind = 'ignore';
+  if (c && (c.kind === 'set' || c.kind === 'askPoints') && !c.pid) {
+    const tp = turnPlayer();
+    if (!tp) {
+      toast('Назови имя игрока — партия ещё не начата', true);
+      speak('назови имя игрока');
+      log('пропущено: для первой записи нужно имя: ' + text);
+      return;
+    }
+    c.pid = tp;
+    log('имя не названо — пишу ' + playerById(tp).name + ' (его ход)', 'ok');
+  }
   if (c && c.kind !== 'askPoints') pendingAsk = null;
-  if (!c || c.kind === 'askPoints') {
+  if (!c || c.kind === 'askPoints' || c.kind === 'ignore') {
     const a = (pendingAsk && Date.now() - pendingAsk.t < 30000) ? answerToPending(text) : null;
     if (a) {
       const q = pendingAsk, strip = firstEmptyStrip(q.pid, q.rid);
