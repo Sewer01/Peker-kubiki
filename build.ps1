@@ -22,10 +22,11 @@ $env:DOTNET_NOLOGO = "1"
 
 if (-not $SkipPublish) {
     & $DotNet publish (Join-Path $root "src\DiceScore.csproj") -c Release -r win-x64 --self-contained true `
-        -o $pub -p:PublishSingleFile=false -p:DebugType=none -p:DebugSymbols=false -v minimal
+        -o $pub -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+        -p:EnableCompressionInSingleFile=true -p:DebugType=none -p:DebugSymbols=false -v minimal
     if ($LASTEXITCODE -ne 0) { throw "сборка .NET не удалась" }
 }
-foreach ($f in @("DiceScore.exe", "libvosk.dll")) {
+foreach ($f in @("DiceScore.exe")) {
     if (-not (Test-Path (Join-Path $pub $f))) { throw "в сборке нет $f" }
 }
 if (-not (Test-Path (Join-Path $root "model\vosk-model-small-ru-0.22\am\final.mdl"))) {
@@ -34,7 +35,10 @@ if (-not (Test-Path (Join-Path $root "model\vosk-model-small-ru-0.22\am\final.md
 
 if (Test-Path $out) { Remove-Item $out -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $out | Out-Null
-Copy-Item (Join-Path $pub "*") $out -Recurse -Force
+# В пакете — только файл программы и папки: весь .NET и Vosk упакованы внутрь exe.
+Copy-Item (Join-Path $pub "DiceScore.exe") $out -Force
+Get-ChildItem $pub -File | Where-Object { $_.Name -ne "createdump.exe" -and $_.Extension -eq ".dll" } |
+    Copy-Item -Destination $out -Force
 Copy-Item (Join-Path $root "web") (Join-Path $out "web") -Recurse -Force
 New-Item -ItemType Directory -Force -Path (Join-Path $out "model") | Out-Null
 Copy-Item (Join-Path $root "model\vosk-model-small-ru-0.22") (Join-Path $out "model\vosk-model-small-ru-0.22") -Recurse -Force

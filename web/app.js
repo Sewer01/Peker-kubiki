@@ -174,7 +174,7 @@ function calc(force) {
   if (calcCache && !force) return calcCache;
   const S = state.settings, strips = N();
   const rows = entryRows();
-  const res = { row: {}, byRow: {}, byCol: {}, strip: {}, premia: {}, credited: {}, disqualified: {}, incomplete: {}, hasNeg: {}, hasXOut: {} };
+  const res = { row: {}, byRow: {}, byCol: {}, strip: {}, premia: {}, lost: {}, credited: {}, deadRow: {}, deadCol: {} };
 
   // 1) состояние каждой строки у каждого игрока
   state.players.forEach(p => {
@@ -197,30 +197,28 @@ function calc(force) {
     });
   });
 
-  // 2) лишение премий: минус где-то в листе или прокол вне школы
+  // 2) минус или прокол снимает премию только СВОЕЙ строки и СВОЕЙ колонки
   state.players.forEach(p => {
-    let neg = false, xOut = false, incomplete = false;
     rows.forEach(r => {
       for (let s = 0; s < strips; s++) {
         const c = cellOf(p.id, r.id, s);
-        if (!c) { if (r.kind !== 'school') incomplete = true; continue; }
-        if (c.x) { if (r.kind !== 'school') xOut = true; continue; }
-        if ((Number(c.v) || 0) < 0) neg = true;
+        if (!c) continue;
+        const why = (c.x && r.kind !== 'school' && S.killOnX) ? 'прокол'
+          : (!c.x && (Number(c.v) || 0) < 0 && S.killOnNegative) ? 'минус' : '';
+        if (!why) continue;
+        res.deadRow[p.id + '|' + r.id] = why;
+        res.deadCol[p.id + '|' + s] = why;
       }
     });
-    res.disqualified[p.id] = (S.killOnNegative && neg) || (S.killOnX && xOut);
-    res.incomplete[p.id] = incomplete;
-    res.hasNeg[p.id] = neg;
-    res.hasXOut[p.id] = xOut;
   });
 
-  // 3) премия строки: забирает первый, кто закрыл все полосы без минуса и прокола
+  // 3) премия строки: забирает первый, кто закрыл все полосы и не потерял премию в этой строке
   rows.forEach(r => {
     res.byRow[r.id] = null;
     if (r.kind === 'chance' && !S.chancePremium) return;
     const cand = state.players
       .map(p => ({ p: p, st: res.row[p.id + '|' + r.id] }))
-      .filter(o => o.st.closed && !o.st.neg && !res.disqualified[o.p.id])
+      .filter(o => o.st.closed && !res.deadRow[o.p.id + '|' + r.id])
       .sort((a, b) => a.st.last - b.st.last);
     if (!cand.length) return;
     let value;
@@ -263,7 +261,7 @@ function calc(force) {
     res.byCol[s] = null;
     const cand = state.players
       .map(p => ({ p: p, st: res.strip[p.id + '|' + s] }))
-      .filter(o => o.st.closed && !o.st.neg && !o.st.prokol && !res.disqualified[o.p.id])
+      .filter(o => o.st.closed && !res.deadCol[o.p.id + '|' + s])
       .sort((a, b) => a.st.last - b.st.last);
     if (!cand.length) continue;
     const value = cand[0].st.max;
@@ -271,16 +269,22 @@ function calc(force) {
     res.byCol[s] = { pid: cand[0].p.id, value: value };
   }
 
-  // 4) премия игрока: сумма премий строк + бонусы за «всю школу Х»; засчитывается при полном листе
+  // 4) премия игрока: премии его строк и колонок + бонусы за «всю школу Х»
   state.players.forEach(p => {
-    let sum = 0;
-    rows.forEach(r => { const b = res.byRow[r.id]; if (b && b.pid === p.id) sum += b.value; });
+    let sum = 0, lost = 0;
+    rows.forEach(r => {
+      const b = res.byRow[r.id];
+      if (b && b.pid === p.id) sum += b.value; else if (res.deadRow[p.id + '|' + r.id]) lost++;
+    });
     for (let s = 0; s < strips; s++) {
-      const b = res.byCol[s]; if (b && b.pid === p.id) sum += b.value;
+      const b = res.byCol[s];
+      if (b && b.pid === p.id) sum += b.value;
       sum += res.strip[p.id + '|' + s].bonusAllX;
+      if (res.deadCol[p.id + '|' + s]) lost++;
     }
-    res.premia[p.id] = res.disqualified[p.id] ? 0 : sum;
-    res.credited[p.id] = !res.disqualified[p.id] && !res.incomplete[p.id];
+    res.premia[p.id] = sum;
+    res.lost[p.id] = lost;
+    res.credited[p.id] = true;
   });
 
   calcCache = res;
@@ -289,7 +293,7 @@ function calc(force) {
 
 const stripPoints = (pid, s) => calc().strip[pid + '|' + s].points + calc().strip[pid + '|' + s].penalty;
 const sheetPoints = (pid) => { let a = 0; for (let s = 0; s < N(); s++) a += stripPoints(pid, s); return a; };
-const premiumOf = (pid) => { const c = calc(); return c.credited[pid] ? c.premia[pid] : 0; };
+const premiumOf = (pid) => calc().premia[pid] || 0;
 const partyTotal = (pid) => sheetPoints(pid) + premiumOf(pid);
 const grand = (pid) => (Number(state.bank[pid]) || 0) + partyTotal(pid);
 
@@ -331,7 +335,7 @@ function render() {
     const closed = rows.filter(r => pr.row[p.id + '|' + r.id].closed).length;
     h += '<th colspan="' + perPlayer + '" class="' + (turn && turn.pid === p.id ? 'turn ' : '') + (pi ? 'pstart' : '') + '">' +
       '<span class="pname">' + esc(p.name) + '</span><span class="psub">всего ' + grand(p.id) +
-      ' · строк закрыто ' + closed + '/' + rows.length + (pr.disqualified[p.id] ? ' · без премий' : '') + '</span></th>';
+      ' · строк закрыто ' + closed + '/' + rows.length + (pr.lost[p.id] ? ' · снято премий: ' + pr.lost[p.id] : '') + '</span></th>';
   });
   h += '</tr><tr class="strips">';
   state.players.forEach((p, pi) => {
@@ -359,8 +363,8 @@ function render() {
     for (let s = 0; s < strips; s++) h += colPremiumCell(p, s, pr);
     let colSum = 0;
     for (let s = 0; s < strips; s++) { const b = pr.byCol[s]; if (b && b.pid === p.id) colSum += b.value; }
-    h += '<td class="cell readonly ptotal ' + (pr.disqualified[p.id] ? 'xmark' : (colSum > 0 ? 'set' : 'empty')) +
-      '" title="сумма премий за колонки">' + (pr.disqualified[p.id] ? 'X' : (colSum > 0 ? colSum : '·')) + '</td>';
+    h += '<td class="cell readonly ptotal ' + (colSum > 0 ? 'set' : 'empty') +
+      '" title="сумма премий за закрытые колонки">' + (colSum > 0 ? colSum : '·') + '</td>';
   });
   h += '</tr>';
 
@@ -381,9 +385,8 @@ function render() {
   state.players.forEach((p, pi) => {
     const v = pr.premia[p.id];
     h += '<td class="cell readonly' + (pi ? ' pstart' : '') + '" colspan="' + strips + '" title="' + premiumTip(p, pr) + '"></td>';
-    h += '<td class="cell readonly ptotal ' + (pr.disqualified[p.id] ? 'xmark' : (v > 0 ? 'set' : 'empty')) +
-      (pr.credited[p.id] ? '' : ' pending') + '" title="' + premiumTip(p, pr) + '">' +
-      (pr.disqualified[p.id] ? 'X' : (v > 0 ? v : '·')) + '</td>';
+    h += '<td class="cell readonly ptotal ' + (v > 0 ? 'set' : 'empty') +
+      '" title="' + premiumTip(p, pr) + '">' + (v > 0 ? v : '·') + '</td>';
   });
   h += '</tr>';
 
@@ -408,8 +411,7 @@ function render() {
   });
 
   $('#partyLabel').textContent = 'партия ' + state.party + ' · премия: ' +
-    state.players.map(p => p.name + ' ' + (pr.disqualified[p.id] ? 'X'
-      : pr.premia[p.id] > 0 ? (pr.credited[p.id] ? pr.premia[p.id] : pr.premia[p.id] + ' ждёт') : '—')).join(', ');
+    state.players.map(p => p.name + ' ' + (pr.premia[p.id] > 0 ? pr.premia[p.id] : '—')).join(', ');
   $('#btnUndo').disabled = !undoStack.length;
   const p = state.players[0];
   $('#hintExample').textContent = p ? p.name + ', 4, минус восемь' : 'имя, поле, очки';
@@ -436,7 +438,8 @@ function premiumCell(p, r, pr) {
   const st = pr.row[p.id + '|' + r.id];
   let txt, cls = 'cell readonly prcell';
   if (r.kind === 'chance' && !state.settings.chancePremium) return '<td class="cell readonly prcell na" title="в «шанс» премия не ставится">·</td>';
-  if (pr.disqualified[p.id]) return '<td class="cell readonly prcell xmark" title="лишён премий: в листе есть минус или прокол">X</td>';
+  const dead = pr.deadRow[p.id + '|' + r.id];
+  if (dead) return '<td class="cell readonly prcell xmark" title="премия строки снята: ' + dead + ' в этой строке">X</td>';
   if (w && w.pid === p.id) { txt = '+' + w.value; cls += ' won'; }
   else if (!st.closed) { txt = st.filled ? st.filled + '/' + N() : '·'; cls += ' wait'; }
   else { txt = 'X'; cls += ' xmark'; }
@@ -452,22 +455,20 @@ function colPremiumCell(p, s, pr) {
   const st = pr.strip[p.id + '|' + s];
   const w = pr.byCol[s];
   const cls0 = 'cell readonly prcell' + (s === 0 ? ' pstart' : '');
-  if (pr.disqualified[p.id]) return '<td class="' + cls0 + ' xmark" title="лишён премий: в листе есть минус или прокол">X</td>';
+  const dead = pr.deadCol[p.id + '|' + s];
+  if (dead) return '<td class="' + cls0 + ' xmark" title="премия колонки снята: ' + dead + ' в этой колонке">X</td>';
   if (w && w.pid === p.id) return '<td class="' + cls0 + ' won" title="колонка закрыта первой: +' + w.value + '">' + '+' + w.value + '</td>';
   if (!st.closed) {
     const tip = w ? 'премию колонки забрал ' + playerById(w.pid).name : 'колонка закрыта не полностью: ' + st.filled + ' из ' + entryRows().length;
     return '<td class="' + cls0 + ' wait" title="' + esc(tip) + '">' + (st.filled ? st.filled + '/' + entryRows().length : '·') + '</td>';
   }
-  const tip = st.neg ? 'в колонке есть минус — премии нет'
-    : st.prokol ? 'в колонке есть прокол — премии нет'
-      : 'премию колонки забрал ' + playerById(w.pid).name;
+  const tip = w ? 'премию колонки забрал ' + playerById(w.pid).name : 'колонка закрыта, но премию сняли';
   return '<td class="' + cls0 + ' xmark" title="' + esc(tip) + '">X</td>';
 }
 
 function premiumTip(p, pr) {
-  if (pr.disqualified[p.id]) return 'лишён премий: есть минус или прокол';
-  if (pr.credited[p.id]) return 'премия засчитана';
-  return 'засчитается, когда все строки во всех полосах заполнены без проколов';
+  const lost = pr.lost[p.id] || 0;
+  return lost ? ('линий с минусом или проколом: ' + lost) : 'сумма премий по строкам и колонкам';
 }
 
 function rowHint(r, pr) {
@@ -545,12 +546,15 @@ function pickValues(r) {
   let list = [];
   if (p.list) list = p.list.slice();
   else if (p.from != null) for (let v = Number(p.from); v <= Number(p.to); v += Number(p.step) || 5) list.push(v);
-  return [list];
+  const lines = [];
+  for (let i = 0; i < list.length; i += 6) lines.push(list.slice(i, i + 6));   // не больше 6 в ряд, чтобы влезало в окно
+  return lines.length ? lines : [[]];
 }
 
 function buildPick(r) {
   const grid = pickValues(r);
-  $('#padPickHint').textContent = 'очки за «' + r.name + '»: ' + (r.pick && r.pick.rows ? 'нижний ряд — вдвое больше верхнего' : 'выбери готовое');
+  $('#padPickHint').textContent = 'очки за «' + r.name + '»' +
+    (r.pick && r.pick.rows ? ': нижний ряд вдвое больше верхнего' : ': выбери готовое');
   $('#padPickGrid').innerHTML = grid.map(row =>
     '<div class="pickrow" style="grid-template-columns:repeat(' + row.length + ',1fr)">' +
     row.map(v => '<button data-v="' + v + '">' + v + '</button>').join('') + '</div>').join('');
@@ -732,8 +736,7 @@ function announceTotals() {
 
 function announcePremium() {
   const pr = calc();
-  const list = state.players.map(p => p.name + ' — ' +
-    (pr.disqualified[p.id] ? 'икс' : (pr.premia[p.id] > 0 ? pr.premia[p.id] : 'нет'))).join(', ');
+  const list = state.players.map(p => p.name + ' — ' + (pr.premia[p.id] > 0 ? pr.premia[p.id] : 'нет')).join(', ');
   log('премии: ' + list, 'ok'); speak('Премии. ' + list); toast('Премии: ' + list);
 }
 
@@ -877,8 +880,7 @@ function bind() {
     state.rounds.push({ id: 'x' + i, name: 'Поле ' + i, alias: [], kind: 'line', group: 5 });
     save(); render(); renderSettings(); syncGrammar();
   });
-  $$('.keys button').forEach(b => b.addEventListener('click', () => padKey(b.dataset.k)));
-  $$('.switch').forEach(b => b.addEventListener('click', () => padKey(b.dataset.k)));
+  $$('#padOverlay [data-k]').forEach(b => b.addEventListener('click', () => padKey(b.dataset.k)));
   $('#padOverlay').addEventListener('click', e => { if (e.target.id === 'padOverlay') closePad(); });
   bindRules();
   bindMic();
