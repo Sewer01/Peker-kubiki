@@ -16,7 +16,7 @@ const DEFAULT_ROWS = [
   { id: 'para', name: 'Пара', alias: ['одна пара'], kind: 'line', group: 1, pick: { from: 5, to: 25, step: 5 } },
   { id: 'trip', name: 'Тройка', alias: ['три одинаковых', 'три одинаковые', 'треугольник', 'треуголник'], kind: 'line', group: 1, pick: { from: 5, to: 35, step: 5 } },
   { id: 'kare', name: 'Каре', alias: ['четыре одинаковых', 'четыре одинаковые', 'квадрат'], kind: 'line', group: 1, pick: { from: 5, to: 50, step: 5 } },
-  { id: 'twopair', name: 'Две пары', alias: [], kind: 'line', group: 2, pick: { from: 5, to: 50, step: 5 } },
+  { id: 'twopair', name: 'Две пары', alias: ['два плюс два', 'два и два', 'два два'], kind: 'line', group: 2, pick: { from: 5, to: 50, step: 5 } },
   { id: 'full', name: 'Фул', alias: ['три плюс два', 'два плюс три', 'три и два', 'два и три', 'три два', 'два три', 'фулл', 'фулл хаус'], kind: 'line', group: 2, pick: { from: 5, to: 60, step: 5 } },
   { id: 'small', name: 'Малый стрит', alias: ['малый', 'маленький стрит'], kind: 'line', group: 3, pick: { list: [15, 30] } },
   { id: 'big', name: 'Большой стрит', alias: ['большой'], kind: 'line', group: 3, pick: { list: [20, 40] } },
@@ -290,10 +290,11 @@ function calc(force) {
   // 3) полосы: очки, штраф за школу, бонус «вся школа Х»
   state.players.forEach(p => {
     for (let s = 0; s < strips; s++) {
-      const st = { points: 0, schoolSum: 0, schoolFilled: 0, schoolAllX: true, penalty: 0, allX: true, filled: 0, last: 0, max: 0, neg: false, prokol: false, closed: false };
+      const st = { points: 0, schoolSum: 0, schoolFilled: 0, schoolDone: 0, schoolAllX: true, penalty: 0, allX: true, filled: 0, last: 0, max: 0, neg: false, prokol: false, closed: false };
       rows.forEach(r => {
         const c = cellOf(p.id, r.id, s);
         if (!c) { st.allX = false; if (r.kind === 'school') st.schoolAllX = false; return; }
+        if (r.kind === 'school') st.schoolDone++;
         st.filled++;
         st.last = Math.max(st.last, c.t || 0);
         if (c.x) { if (r.kind !== 'school') { st.allX = false; st.prokol = true; } return; }   // X вне школы — не «всё Х»
@@ -308,7 +309,10 @@ function calc(force) {
       st.closed = st.filled >= rows.length;
       st.bonusAllX = 0;
       if (st.schoolAllX) st.bonusAllX = Number(S.schoolAllXBonus) || 0;
-      st.penalty = (st.schoolFilled > 0 && st.schoolSum < 0) ? -Math.abs(Number(S.schoolPenalty) || 0) : 0;
+      // Штраф за отрицательную школу — только когда школа в этой колонке заполнена целиком
+      const schoolNeed = schoolRows().length;
+      st.penalty = (schoolNeed > 0 && st.schoolDone === schoolNeed && st.schoolSum < 0)
+        ? -Math.abs(Number(S.schoolPenalty) || 0) : 0;
       st.total = st.points + st.penalty;
       res.strip[p.id + '|' + s] = st;
     }
@@ -629,6 +633,7 @@ function setScore(pid, rid, strip, value, source, isX) {
   if (prev && !editableCell(pid, rid, strip)) { onlyLastEdit(); return false; }
   const r = roundById(rid);
   if (prev && !!prev.x === !!isX && (!isX && Number(prev.v) === Number(value))) return true;
+  const penaltyBefore = ((calc().strip[pid + '|' + strip] || {}).penalty) || 0;   // штраф мог появиться именно сейчас
   snapshot();
   state.lastInput = { pid: pid, rid: rid, strip: strip, had: prev ? { v: prev.v, x: !!prev.x } : null };
   state.cells[k] = { v: isX ? 0 : Number(value) || 0, x: !!isX, t: state.seq++ };
@@ -645,6 +650,8 @@ function setScore(pid, rid, strip, value, source, isX) {
   if (pr.byCol[strip] && pr.byCol[strip].pid === pid) won.push('премия колонки ' + pr.byCol[strip].value);
   const bonusAllX = (pr.strip[pid + '|' + strip] || {}).bonusAllX || 0;
   if (bonusAllX) won.push('сверхпремия ' + bonusAllX);
+  const penaltyNow = (pr.strip[pid + '|' + strip] || {}).penalty || 0;
+  if (penaltyNow && penaltyNow !== penaltyBefore) won.push('штраф ' + Math.abs(penaltyNow));
   speak(p.name + ', ' + speakRow(r) + ', ' + (isX ? 'икс' : RU.toWords(Number(value))) +
     (won.length ? '. ' + won.join(', ') : ''));
   pauseVoice(1700);                       // следующий игрок говорит после паузы
