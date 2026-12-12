@@ -134,7 +134,8 @@ namespace DiceScore
                             "--user-data-dir=\"" + profile + "\"",
                             "--app=" + target,
                             "--class=DiceScore",
-                            "--use-fake-ui-for-media-stream",
+                            // микрофон: разрешение спрашиваем у браузера один раз — фиктивный флаг
+                            // --use-fake-ui-for-media-stream Edge показывает жёлтым предупреждением
                             "--autoplay-policy=no-user-gesture-required",
                             "--no-first-run", "--no-default-browser-check", "--disable-sync",
                             "--disable-session-crashed-bubble", "--hide-crash-restore-bubble",
