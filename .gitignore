@@ -1,0 +1,12 @@
+# сборка и данные
+bin/
+obj/
+build/
+dist/
+data/
+model/
+*.zip
+*.exe
+*.dll
+.vs/
+*.user

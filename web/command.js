@@ -1,0 +1,121 @@
+// Разбор голосовой команды «имя игрока, поле, очки» и список слов для распознавания.
+const Command = (() => {
+  const EXTRA = ['новая', 'партия', 'отмена', 'отменить', 'отмени', 'откат', 'ошибся', 'забудь',
+    'сброс', 'сбросить', 'общий', 'общего', 'счёт', 'счета', 'итог', 'итоги', 'всего',
+    'очки', 'очков', 'поле', 'премия', 'премии', 'икс', 'минус',
+    'плюс', 'малый', 'маленький', 'большой', 'стрит', 'пара', 'пары', 'две', 'тройка',
+    'каре', 'покер', 'шанс', 'первый', 'второй', 'третий', 'четвёртый', 'четвертый',
+    'пятый', 'шестой', 'кубик', 'кубика', 'кубиков', 'школа', 'фул', 'фулл', 'хаус', 'прокол'];
+
+  function roundPhrases(r) {
+    const list = [r.name];
+    (r.alias || []).forEach(a => { if (a && a.trim()) list.push(a); });
+    return list;
+  }
+
+  // Слова, которые разрешаем распознаванию: имена, поля, числительные, служебные команды.
+  function grammarWords(state) {
+    const words = [];
+    state.players.forEach(p => words.push(p.name));
+    state.rounds.forEach(r => { if (r.kind !== 'total') roundPhrases(r).forEach(p => words.push(p)); });
+    EXTRA.forEach(w => words.push(w));
+    RU.WORDS.forEach(w => words.push(w));
+    return words;
+  }
+
+  function findBest(tokens, items) {
+    let best = null;
+    items.forEach(it => it.phrases.forEach(ph => {
+      const m = RU.findPhraseEx(tokens, ph);
+      if (!m) return;
+      const len = RU.norm(ph).split(' ').length;
+      const rank = [len, m.exact ? 1 : 0];
+      if (!best || betterThan(rank, m.idx, best)) best = { id: it.id, idx: m.idx, len: len, exact: m.exact };
+    }));
+    return best;
+  }
+
+  // Сравниваем варианты: сначала более длинная фраза, потом точное совпадение, потом то,
+  // что сказано раньше («двойка минус четыре» — это поле 2, а не поле 4).
+  function betterThan(rank, idx, best) {
+    if (rank[0] !== best.len) return rank[0] > best.len;
+    if (rank[1] !== (best.exact ? 1 : 0)) return rank[1] > (best.exact ? 1 : 0);
+    return idx < best.idx;
+  }
+
+  // Одно слово может относиться к двум одинаковым полям («шанс» и «шанс») — собираем все,
+  // кто совпал так же хорошо и на том же месте.
+  function matchRound(tokens, rounds) {
+    let best = null;
+    const hits = [];
+    rounds.forEach(r => {
+      if (r.kind === 'total') return;
+      roundPhrases(r).forEach(ph => {
+        const m = RU.findPhraseEx(tokens, ph);
+        if (!m) return;
+        const len = RU.norm(ph).split(' ').length;
+        const same = m.idx === (best && best.idx) && len === (best && best.len) && !!m.exact === !!(best && best.exact);
+        if (!best || betterThan([len, m.exact ? 1 : 0], m.idx, best)) {
+          best = { len: len, idx: m.idx, exact: m.exact };
+          hits.length = 0;
+          hits.push(r.id);
+        } else if (same && hits.indexOf(r.id) < 0) {
+          hits.push(r.id);
+        }
+      });
+    });
+    if (!best) return null;
+    const order = rounds.filter(r => hits.indexOf(r.id) >= 0).map(r => r.id);
+    return { ids: order, idx: best.idx, len: best.len };
+  }
+
+  // kind: set | undo | newParty | reset | totals | bonuses | askPoints
+  // У set поле rid может быть null — тогда программа берёт первую пустую строку игрока.
+  function parse(state, raw) {
+    const tokens = RU.norm(raw).split(' ').filter(Boolean);
+    if (!tokens.length) return null;
+    const has = (...ws) => ws.some(w => tokens.includes(w));
+    const said = tokens.join(' ');
+    const isX = has('икс', 'х');
+
+    const p = findBest(tokens, state.players.map(x => ({ id: x.id, phrases: [x.name] })));
+    const r = matchRound(tokens, state.rounds);
+
+    const rest = tokens.slice();
+    [r, p].forEach(m => {
+      if (!m) return;
+      const from = m.idx, len = m.len || 1;
+      for (let i = from; i < from + len; i++) rest[i] = '';
+    });
+    const num = RU.parseNumber(rest.filter(Boolean));
+
+    // «четвёрка, два кубика» — в школе можно называть количество кубиков, очки посчитаем сами
+    const diceMode = has('кубик', 'кубика', 'кубиков');
+
+    if (p && r && (num || isX)) {
+      const row = state.rounds.find(x => x.id === r.ids[0]);
+      let value = isX ? 0 : Math.max(-9999, Math.min(999999, num.value));
+      let x = !!isX;
+      if (diceMode && num && row && row.kind === 'school') {
+        const n = Math.max(0, Math.min(5, num.value));
+        x = n === 3;                       // три кубика номинала = спасся, Х и 0 очков
+        value = (n - 3) * (row.num || 1);
+      }
+      return { kind: 'set', pid: p.id, rids: r.ids, value: value, x: x, said: said };
+    }
+    if (p && !r && (num || isX)) {
+      const value = isX ? 0 : Math.max(-9999, Math.min(999999, num.value));
+      return { kind: 'set', pid: p.id, rids: null, value: value, x: !!isX, said: said };
+    }
+
+    if (has('отмена', 'отменить', 'отмени', 'откат', 'ошибся', 'забудь')) return { kind: 'undo', said: said };
+    if (has('сброс', 'сбросить') && has('общий', 'общего', 'счёт', 'счета', 'очков')) return { kind: 'reset', said: said };
+    if (has('партия')) return { kind: 'newParty', said: said };
+    if (!p && has('премия', 'премии')) return { kind: 'bonuses', said: said };
+    if (!p && !r && has('итог', 'итоги', 'всего')) return { kind: 'totals', said: said };
+    if (p && r && !num && !isX) return { kind: 'askPoints', pid: p.id, rid: r.ids[0], said: said };
+    return null;
+  }
+
+  return { parse, grammarWords, roundPhrases, EXTRA };
+})();

@@ -1,0 +1,924 @@
+// Игра «шестёрки»: у каждого игрока 6 полос (попыток) на каждую строку + 7-я клетка — премия строки.
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => Array.from(document.querySelectorAll(s));
+const key = (p, r, s) => p + '|' + r + '|' + s;
+
+// kind: 'school' — ряды 1–6 (очки = (кубиков − 3) × номер, 3 кубика = Х),
+//       'line' — комбинации, 'chance' — шанс 1 и шанс 2.
+// pick — готовые значения для быстрого выбора (шаг 5), rows — две строки кнопок.
+const DEFAULT_ROWS = [
+  { id: 'n1', name: '1', alias: ['один', 'первый', 'единицы', 'единички', 'единка'], kind: 'school', num: 1, group: 0 },
+  { id: 'n2', name: '2', alias: ['два', 'второй', 'двойки', 'двойка'], kind: 'school', num: 2, group: 0 },
+  { id: 'n3', name: '3', alias: ['три', 'третий', 'тройки'], kind: 'school', num: 3, group: 0 },
+  { id: 'n4', name: '4', alias: ['четыре', 'четвёртый', 'четвёрки', 'четверки', 'четвёрка'], kind: 'school', num: 4, group: 0 },
+  { id: 'n5', name: '5', alias: ['пять', 'пятый', 'пятёрки', 'пятьерки', 'пятёрка'], kind: 'school', num: 5, group: 0 },
+  { id: 'n6', name: '6', alias: ['шесть', 'шестой', 'шестёрки', 'шестерки', 'шестёрка'], kind: 'school', num: 6, group: 0 },
+  { id: 'para', name: 'Пара', alias: ['одна пара'], kind: 'line', group: 1, pick: { from: 5, to: 25, step: 5 } },
+  { id: 'trip', name: 'Тройка', alias: ['три одинаковых'], kind: 'line', group: 1, pick: { from: 5, to: 35, step: 5 } },
+  { id: 'kare', name: 'Каре', alias: ['четыре одинаковых'], kind: 'line', group: 1, pick: { from: 5, to: 50, step: 5 } },
+  { id: 'twopair', name: 'Две пары', alias: [], kind: 'line', group: 2, pick: { from: 5, to: 50, step: 5 } },
+  { id: 'full', name: 'Фул', alias: ['три плюс два', 'фулл', 'фулл хаус', 'три и два'], kind: 'line', group: 2, pick: { from: 5, to: 60, step: 5 } },
+  { id: 'small', name: 'Малый стрит', alias: ['малый', 'маленький стрит'], kind: 'line', group: 3, pick: { list: [15, 30] } },
+  { id: 'big', name: 'Большой стрит', alias: ['большой'], kind: 'line', group: 3, pick: { list: [20, 40] } },
+  { id: 'chance1', name: 'Шанс 1', alias: ['шанс', 'шанс один'], kind: 'chance', group: 4, pick: { from: 5, to: 30, step: 5 } },
+  { id: 'chance2', name: 'Шанс 2', alias: ['шанс', 'шанс два'], kind: 'chance', group: 4, pick: { from: 5, to: 30, step: 5 } },
+  { id: 'poker', name: 'Покер', alias: [], kind: 'line', group: 5, pick: { rows: [[55, 60, 65, 70, 75, 80], [110, 120, 130, 140, 150, 160]] } }
+];
+
+const DEFAULT_SETTINGS = {
+  strips: 6,              // сколько полос (попыток) на каждую строку
+  schoolStep: 5,          // премия ряда школы = schoolStep × номер ряда
+  schoolAllXBonus: 200,   // вся школа Х в полосе
+  schoolPenalty: 100,     // штраф, если сумма школы в полосе отрицательная
+  linePremium: 'max',     // 'max' — максимум игрока в строке, 'fixed' — фиксированная
+  linePremiumFixed: 10,
+  chancePremium: false,   // давать ли премию за ряды «Шанс»
+  killOnNegative: true,   // минус лишает премий
+  killOnX: true           // X (прокол) вне школы лишает премий
+};
+
+function defaultState() {
+  return {
+    version: 4, party: 1, seq: 1,
+    players: [{ id: 'p1', name: 'Игрок 1' }, { id: 'p2', name: 'Игрок 2' }],
+    rounds: DEFAULT_ROWS.map(r => Object.assign({}, r, { alias: r.alias.slice() })),
+    cells: {}, bank: {},
+    settings: Object.assign({}, DEFAULT_SETTINGS),
+    voice: { mode: 'auto', tts: true, wake: true, deviceId: '' }
+  };
+}
+
+let state = defaultState();
+let undoStack = [];
+let serverOk = false;
+let voskReady = false;
+let stateRebuilt = false;
+let calcCache = null;
+
+/* ---------------- хранение ---------------- */
+function migrateCells(s) {
+  const out = {};
+  Object.keys(s.cells || {}).forEach(k => {
+    const c = s.cells[k];
+    if (typeof c === 'number' || typeof c === 'string') { s.cells[k] = { v: Number(c) || 0, x: false, t: 1 }; }
+  });
+  // старый формат «игрок|строка» без номера полосы → кладём в первую полосу
+  Object.keys(s.cells || {}).forEach(k => {
+    if (k.split('|').length === 2) { out[k + '|0'] = s.cells[k]; delete s.cells[k]; }
+    else out[k] = s.cells[k];
+  });
+  s.cells = out;
+  s.seq = s.seq || (Object.keys(s.cells).length + 1);
+  delete s.scores;
+  return s;
+}
+
+function sanitize(s) {
+  const d = defaultState();
+  if (!s || typeof s !== 'object') return d;
+  // Сохранение с другой сеткой (было по одной клетке на строку) — начинаем заново, имена бережём.
+  if (s.version !== 4) {
+    const keep = Array.isArray(s.players) && s.players.length
+      ? s.players.slice(0, 6).map((p, i) => ({ id: 'p' + (i + 1), name: p.name || ('Игрок ' + (i + 1)) }))
+      : d.players;
+    stateRebuilt = (s.version === 2 || s.version === 3) ? false : true;
+    return Object.assign(d, { players: keep });
+  }
+  s.players = Array.isArray(s.players) && s.players.length ? s.players.slice(0, 6) : d.players;
+  s.rounds = Array.isArray(s.rounds) && s.rounds.length ? s.rounds : d.rounds;
+  s.players.forEach((p, i) => { p.id = p.id || 'p' + (i + 1); p.name = p.name || ('Игрок ' + (i + 1)); });
+  s.rounds.forEach((r, i) => {
+    r.id = r.id || 'r' + (i + 1); r.name = r.name || ('Поле ' + (i + 1));
+    r.alias = Array.isArray(r.alias) ? r.alias : [];
+    r.kind = r.kind || 'line';
+    r.group = typeof r.group === 'number' ? r.group : 0;
+    if (r.kind === 'school' && !r.num) {
+      const n = parseInt(String(r.name).replace(/\D/g, ''), 10);
+      r.num = isNaN(n) ? i + 1 : n;
+    }
+    if (!r.pick) { const def = DEFAULT_ROWS.find(x => x.id === r.id); if (def && def.pick) r.pick = def.pick; }
+  });
+  s.bank = s.bank || {};
+  s.settings = Object.assign({}, DEFAULT_SETTINGS, s.settings || {});
+  s.settings.strips = Math.max(1, Math.min(8, Number(s.settings.strips) || 6));
+  s.voice = Object.assign(d.voice, s.voice || {});
+  s.party = s.party || 1;
+  return migrateCells(s);
+}
+
+async function load() {
+  let raw = null;
+  try {
+    const r = await fetch('/api/health');
+    if (r.ok) { const h = await r.json(); serverOk = true; voskReady = !!h.vosk; }
+  } catch (e) { serverOk = false; }
+  if (serverOk) {
+    try { const r = await fetch('/api/state'); if (r.ok) raw = await r.json(); } catch (e) { }
+  }
+  if ((!raw || !Object.keys(raw).length) && !stateRebuilt) {
+    try {
+      const local = JSON.parse(localStorage.getItem('dice66') || 'null');
+      if (local && local.version === 4) raw = local;
+    } catch (e) { }
+  }
+  state = sanitize(raw);
+}
+
+let saveTimer = null;
+function save() {
+  const s = JSON.stringify(state);
+  try { localStorage.setItem('dice66', s); } catch (e) { }
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    if (!serverOk) return;
+    fetch('/api/state', { method: 'POST', headers: { 'content-type': 'application/json' }, body: s })
+      .catch(() => { });
+  }, 300);
+}
+
+function snapshot() {
+  undoStack.push(JSON.stringify({
+    cells: state.cells, bank: state.bank, party: state.party, seq: state.seq,
+    players: state.players, rounds: state.rounds, settings: state.settings
+  }));
+  if (undoStack.length > 50) undoStack.shift();
+}
+
+function undo() {
+  if (!undoStack.length) { toast('Отменять нечего', true); return false; }
+  Object.assign(state, JSON.parse(undoStack.pop()));
+  save(); render(); renderSettings();
+  return true;
+}
+
+/* ---------------- правила ---------------- */
+const N = () => Number(state.settings.strips) || 6;
+const entryRows = () => state.rounds.filter(r => r.kind !== 'total');
+const schoolRows = () => state.rounds.filter(r => r.kind === 'school');
+const cellOf = (pid, rid, s) => state.cells[key(pid, rid, s)];
+const cellPoints = (c) => (!c || c.x) ? 0 : (Number(c.v) || 0);
+const playerById = (pid) => state.players.find(p => p.id === pid);
+const roundById = (rid) => state.rounds.find(r => r.id === rid);
+const filledCount = (pid) => entryRows().reduce((a, r) => {
+  for (let s = 0; s < N(); s++) if (cellOf(pid, r.id, s)) a++;
+  return a;
+}, 0);
+const firstEmptyStrip = (pid, rid) => {
+  for (let s = 0; s < N(); s++) if (!cellOf(pid, rid, s)) return s;
+  return -1;
+};
+const nextEmptyRow = (pid) => entryRows().find(r => firstEmptyStrip(pid, r.id) >= 0);
+
+// Полный расчёт: клетки, закрытие строк, премии строк, штрафы полос, итог.
+function calc(force) {
+  if (calcCache && !force) return calcCache;
+  const S = state.settings, strips = N();
+  const rows = entryRows();
+  const res = { row: {}, byRow: {}, byCol: {}, strip: {}, premia: {}, credited: {}, disqualified: {}, incomplete: {}, hasNeg: {}, hasXOut: {} };
+
+  // 1) состояние каждой строки у каждого игрока
+  state.players.forEach(p => {
+    rows.forEach(r => {
+      const st = { filled: 0, closed: false, last: 0, sum: 0, max: 0, neg: false, prokol: false, allX: true };
+      for (let s = 0; s < strips; s++) {
+        const c = cellOf(p.id, r.id, s);
+        if (!c) { st.allX = false; continue; }
+        st.filled++;
+        st.last = Math.max(st.last, c.t || 0);
+        if (c.x) { if (r.kind !== 'school') st.prokol = true; continue; }
+        st.allX = false;
+        const v = Number(c.v) || 0;
+        st.sum += v;
+        if (v > st.max) st.max = v;
+        if (v < 0) st.neg = true;
+      }
+      st.closed = st.filled >= strips;
+      res.row[p.id + '|' + r.id] = st;
+    });
+  });
+
+  // 2) лишение премий: минус где-то в листе или прокол вне школы
+  state.players.forEach(p => {
+    let neg = false, xOut = false, incomplete = false;
+    rows.forEach(r => {
+      for (let s = 0; s < strips; s++) {
+        const c = cellOf(p.id, r.id, s);
+        if (!c) { if (r.kind !== 'school') incomplete = true; continue; }
+        if (c.x) { if (r.kind !== 'school') xOut = true; continue; }
+        if ((Number(c.v) || 0) < 0) neg = true;
+      }
+    });
+    res.disqualified[p.id] = (S.killOnNegative && neg) || (S.killOnX && xOut);
+    res.incomplete[p.id] = incomplete;
+    res.hasNeg[p.id] = neg;
+    res.hasXOut[p.id] = xOut;
+  });
+
+  // 3) премия строки: забирает первый, кто закрыл все полосы без минуса и прокола
+  rows.forEach(r => {
+    res.byRow[r.id] = null;
+    if (r.kind === 'chance' && !S.chancePremium) return;
+    const cand = state.players
+      .map(p => ({ p: p, st: res.row[p.id + '|' + r.id] }))
+      .filter(o => o.st.closed && !o.st.neg && !res.disqualified[o.p.id])
+      .sort((a, b) => a.st.last - b.st.last);
+    if (!cand.length) return;
+    let value;
+    if (r.kind === 'school') value = (Number(S.schoolStep) || 0) * (r.num || 1);
+    else if (S.linePremium === 'fixed') value = Number(S.linePremiumFixed) || 0;
+    else value = cand[0].st.max;
+    if (!(value > 0)) return;
+    res.byRow[r.id] = { pid: cand[0].p.id, value: value };
+  });
+
+  // 3) полосы: очки, штраф за школу, бонус «вся школа Х»
+  state.players.forEach(p => {
+    for (let s = 0; s < strips; s++) {
+      const st = { points: 0, schoolSum: 0, schoolFilled: 0, schoolAllX: true, penalty: 0, allX: true, filled: 0, last: 0, max: 0, neg: false, prokol: false, closed: false };
+      rows.forEach(r => {
+        const c = cellOf(p.id, r.id, s);
+        if (!c) { st.allX = false; if (r.kind === 'school') st.schoolAllX = false; return; }
+        st.filled++;
+        st.last = Math.max(st.last, c.t || 0);
+        if (c.x) { if (r.kind !== 'school') { st.allX = false; st.prokol = true; } return; }   // X вне школы — не «всё Х»
+        st.allX = false;
+        const v = Number(c.v) || 0;
+        st.points += v;
+        if (v > st.max) st.max = v;
+        if (v < 0) st.neg = true;
+        if (r.kind === 'school') { st.schoolSum += v; st.schoolFilled++; st.schoolAllX = false; }
+      });
+      st.schoolAllX = st.schoolAllX && schoolRows().length > 0 && st.schoolFilled === schoolRows().length;
+      st.closed = st.filled >= rows.length;
+      st.bonusAllX = 0;
+      if (st.schoolAllX) st.bonusAllX = Number(S.schoolAllXBonus) || 0;
+      st.penalty = (st.schoolFilled > 0 && st.schoolSum < 0) ? -Math.abs(Number(S.schoolPenalty) || 0) : 0;
+      st.total = st.points + st.penalty;
+      res.strip[p.id + '|' + s] = st;
+    }
+  });
+
+  // 3б) премия колонки (полосы) — та же логика, что и поперёк строки: забирает первый закрывший
+  for (let s = 0; s < strips; s++) {
+    res.byCol[s] = null;
+    const cand = state.players
+      .map(p => ({ p: p, st: res.strip[p.id + '|' + s] }))
+      .filter(o => o.st.closed && !o.st.neg && !o.st.prokol && !res.disqualified[o.p.id])
+      .sort((a, b) => a.st.last - b.st.last);
+    if (!cand.length) continue;
+    const value = cand[0].st.max;
+    if (!(value > 0)) continue;
+    res.byCol[s] = { pid: cand[0].p.id, value: value };
+  }
+
+  // 4) премия игрока: сумма премий строк + бонусы за «всю школу Х»; засчитывается при полном листе
+  state.players.forEach(p => {
+    let sum = 0;
+    rows.forEach(r => { const b = res.byRow[r.id]; if (b && b.pid === p.id) sum += b.value; });
+    for (let s = 0; s < strips; s++) {
+      const b = res.byCol[s]; if (b && b.pid === p.id) sum += b.value;
+      sum += res.strip[p.id + '|' + s].bonusAllX;
+    }
+    res.premia[p.id] = res.disqualified[p.id] ? 0 : sum;
+    res.credited[p.id] = !res.disqualified[p.id] && !res.incomplete[p.id];
+  });
+
+  calcCache = res;
+  return res;
+}
+
+const stripPoints = (pid, s) => calc().strip[pid + '|' + s].points + calc().strip[pid + '|' + s].penalty;
+const sheetPoints = (pid) => { let a = 0; for (let s = 0; s < N(); s++) a += stripPoints(pid, s); return a; };
+const premiumOf = (pid) => { const c = calc(); return c.credited[pid] ? c.premia[pid] : 0; };
+const partyTotal = (pid) => sheetPoints(pid) + premiumOf(pid);
+const grand = (pid) => (Number(state.bank[pid]) || 0) + partyTotal(pid);
+
+// Клетка текущего хода: в строке — первый игрок с пустой полосой; «Шанс» ходит между игроками по очереди.
+function turnCell() {
+  const rows = entryRows();
+  const chance = rows.filter(r => r.kind === 'chance');
+  const chanceFilled = state.players.reduce((a, p) => a + chance.reduce((b, r) => {
+    for (let s = 0; s < N(); s++) if (cellOf(p.id, r.id, s)) b++;
+    return b;
+  }, 0), 0);
+  const playersInOrder = (chance.length && state.players.length)
+    ? state.players.map((p, i) => state.players[(i + chanceFilled) % state.players.length])
+    : state.players;
+
+  for (const r of rows) {
+    const list = r.kind === 'chance' ? playersInOrder : state.players;
+    for (const p of list) {
+      const s = firstEmptyStrip(p.id, r.id);
+      if (s >= 0) return { pid: p.id, rid: r.id, strip: s };
+    }
+  }
+  return null;
+}
+
+/* ---------------- таблица ---------------- */
+function render() {
+  calcCache = null;
+  const pr = calc();
+  const t = $('#board');
+  const strips = N();
+  const turn = turnCell();
+  const rows = entryRows();
+  const max = Math.max.apply(null, state.players.map(p => grand(p.id)).concat([-Infinity]));
+  const perPlayer = strips + 1;
+
+  let h = '<thead><tr><th class="corner rowhead" rowspan="2">Поле</th>';
+  state.players.forEach((p, pi) => {
+    const closed = rows.filter(r => pr.row[p.id + '|' + r.id].closed).length;
+    h += '<th colspan="' + perPlayer + '" class="' + (turn && turn.pid === p.id ? 'turn ' : '') + (pi ? 'pstart' : '') + '">' +
+      '<span class="pname">' + esc(p.name) + '</span><span class="psub">всего ' + grand(p.id) +
+      ' · строк закрыто ' + closed + '/' + rows.length + (pr.disqualified[p.id] ? ' · без премий' : '') + '</span></th>';
+  });
+  h += '</tr><tr class="strips">';
+  state.players.forEach((p, pi) => {
+    for (let s = 0; s < strips; s++) h += '<th class="st' + (pi ? ' pstart' : '') + (s ? '' : ' first') + '">' + (s + 1) + '</th>';
+    h += '<th class="st pr" title="Премия строки">пр.</th>';
+  });
+  h += '</tr></thead><tbody>';
+
+  let group = null;
+  rows.forEach(r => {
+    if (group !== null && r.group !== group) h += sepRow(perPlayer);
+    group = r.group;
+    h += '<tr><th class="rowhead">' + esc(r.name) + rowHint(r, pr) + '</th>';
+    state.players.forEach(p => {
+      for (let s = 0; s < strips; s++) h += cellHtml(p, r, s, pr, turn);
+      h += premiumCell(p, r, pr);
+    });
+    h += '</tr>';
+  });
+
+  // премия за колонку (полосу) — сразу после Покера
+  h += sepRow(perPlayer);
+  h += '<tr class="colprem"><th class="rowhead" title="Премия за первое закрытие колонки целиком: максимум в колонке">Премия колонки</th>';
+  state.players.forEach(p => {
+    for (let s = 0; s < strips; s++) h += colPremiumCell(p, s, pr);
+    let colSum = 0;
+    for (let s = 0; s < strips; s++) { const b = pr.byCol[s]; if (b && b.pid === p.id) colSum += b.value; }
+    h += '<td class="cell readonly ptotal ' + (pr.disqualified[p.id] ? 'xmark' : (colSum > 0 ? 'set' : 'empty')) +
+      '" title="сумма премий за колонки">' + (pr.disqualified[p.id] ? 'X' : (colSum > 0 ? colSum : '·')) + '</td>';
+  });
+  h += '</tr>';
+
+  // итоги
+  h += sepRow(perPlayer);
+  h += '<tr class="total"><th class="rowhead" title="Очки полосы и штраф за минус в школе">Итог полос</th>';
+  state.players.forEach((p, pi) => {
+    for (let s = 0; s < strips; s++) {
+      const st = pr.strip[p.id + '|' + s];
+      h += '<td class="cell readonly sum' + (pi && !s ? ' pstart' : '') + (st.penalty ? ' neg' : '') + '" title="очки ' + st.points +
+        (st.penalty ? ', штраф ' + st.penalty : '') + '">' + (st.filled ? stripPoints(p.id, s) : '·') + '</td>';
+    }
+    h += '<td class="cell readonly sum total-cell">' + sheetPoints(p.id) + '</td>';
+  });
+  h += '</tr>';
+
+  h += '<tr class="premia"><th class="rowhead" title="Сумма премий за строки и колонки + бонус за всю школу Х">Премия</th>';
+  state.players.forEach((p, pi) => {
+    const v = pr.premia[p.id];
+    h += '<td class="cell readonly' + (pi ? ' pstart' : '') + '" colspan="' + strips + '" title="' + premiumTip(p, pr) + '"></td>';
+    h += '<td class="cell readonly ptotal ' + (pr.disqualified[p.id] ? 'xmark' : (v > 0 ? 'set' : 'empty')) +
+      (pr.credited[p.id] ? '' : ' pending') + '" title="' + premiumTip(p, pr) + '">' +
+      (pr.disqualified[p.id] ? 'X' : (v > 0 ? v : '·')) + '</td>';
+  });
+  h += '</tr>';
+
+  h += '<tr class="total"><th class="rowhead">Итог партии</th>';
+  state.players.forEach((p, pi) => {
+    h += '<td class="cell readonly' + (pi ? ' pstart' : '') + '" colspan="' + perPlayer + '">' + partyTotal(p.id) + '</td>';
+  });
+  h += '</tr><tr class="grand"><th class="rowhead">Всего с прошлых партий</th>';
+  state.players.forEach((p, pi) => {
+    h += '<td class="cell readonly' + (pi ? ' pstart' : '') + (grand(p.id) === max ? ' lead' : '') + '" colspan="' + perPlayer + '">' + grand(p.id) + '</td>';
+  });
+  h += '</tr></tbody>';
+  t.innerHTML = h;
+
+  $$('#board td.cell[data-s]').forEach(td => {
+    const go = () => openPad(td.dataset.p, td.dataset.r, Number(td.dataset.s));
+    td.addEventListener('click', go);
+    td.addEventListener('keydown', e => {
+      if (!$('#padOverlay').classList.contains('hidden')) return;
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); }
+    });
+  });
+
+  $('#partyLabel').textContent = 'партия ' + state.party + ' · премия: ' +
+    state.players.map(p => p.name + ' ' + (pr.disqualified[p.id] ? 'X'
+      : pr.premia[p.id] > 0 ? (pr.credited[p.id] ? pr.premia[p.id] : pr.premia[p.id] + ' ждёт') : '—')).join(', ');
+  $('#btnUndo').disabled = !undoStack.length;
+  const p = state.players[0];
+  $('#hintExample').textContent = p ? p.name + ', 4, минус восемь' : 'имя, поле, очки';
+}
+
+function sepRow(span) { return '<tr class="sep"><th class="rowhead"></th><td colspan="' + span * state.players.length + '"></td></tr>'; }
+
+function cellHtml(p, r, s, pr, turn) {
+  const c = cellOf(p.id, r.id, s);
+  const isX = c && c.x;
+  const neg = c && !c.x && (Number(c.v) || 0) < 0;
+  const mine = turn && turn.pid === p.id && turn.rid === r.id && turn.strip === s;
+  const cls = ['cell', s === 0 ? 'pstart' : '', c ? 'set' : 'empty', isX ? (r.kind === 'school' ? 'schoolx' : 'xmark') : '',
+    neg ? 'neg' : '', mine ? 'next' : ''].join(' ');
+  const txt = !c ? '·' : (isX ? 'X' : c.v);
+  const label = esc(p.name) + ', ' + esc(r.name) + ', полоса ' + (s + 1) +
+    (c ? (isX ? ', икс' : ', ' + c.v) : ', пусто');
+  return '<td class="' + cls + '" data-p="' + p.id + '" data-r="' + r.id + '" data-s="' + s +
+    '" tabindex="0" role="button" aria-label="' + label + '">' + txt + '</td>';
+}
+
+function premiumCell(p, r, pr) {
+  const w = pr.byRow[r.id];
+  const st = pr.row[p.id + '|' + r.id];
+  let txt, cls = 'cell readonly prcell';
+  if (r.kind === 'chance' && !state.settings.chancePremium) return '<td class="cell readonly prcell na" title="в «шанс» премия не ставится">·</td>';
+  if (pr.disqualified[p.id]) return '<td class="cell readonly prcell xmark" title="лишён премий: в листе есть минус или прокол">X</td>';
+  if (w && w.pid === p.id) { txt = '+' + w.value; cls += ' won'; }
+  else if (!st.closed) { txt = st.filled ? st.filled + '/' + N() : '·'; cls += ' wait'; }
+  else { txt = 'X'; cls += ' xmark'; }
+  const tip = w && w.pid === p.id ? 'премия за первое закрытие строки: +' + w.value
+    : w ? 'премию строки забрал ' + playerById(w.pid).name
+      : st.neg ? 'минус в строке — премии нет'
+        : st.prokol ? 'прокол в строке — премии нет'
+          : 'заполнены не все полосы: ' + st.filled + ' из ' + N();
+  return '<td class="' + cls + '" title="' + esc(tip) + '">' + txt + '</td>';
+}
+
+function colPremiumCell(p, s, pr) {
+  const st = pr.strip[p.id + '|' + s];
+  const w = pr.byCol[s];
+  const cls0 = 'cell readonly prcell' + (s === 0 ? ' pstart' : '');
+  if (pr.disqualified[p.id]) return '<td class="' + cls0 + ' xmark" title="лишён премий: в листе есть минус или прокол">X</td>';
+  if (w && w.pid === p.id) return '<td class="' + cls0 + ' won" title="колонка закрыта первой: +' + w.value + '">' + '+' + w.value + '</td>';
+  if (!st.closed) {
+    const tip = w ? 'премию колонки забрал ' + playerById(w.pid).name : 'колонка закрыта не полностью: ' + st.filled + ' из ' + entryRows().length;
+    return '<td class="' + cls0 + ' wait" title="' + esc(tip) + '">' + (st.filled ? st.filled + '/' + entryRows().length : '·') + '</td>';
+  }
+  const tip = st.neg ? 'в колонке есть минус — премии нет'
+    : st.prokol ? 'в колонке есть прокол — премии нет'
+      : 'премию колонки забрал ' + playerById(w.pid).name;
+  return '<td class="' + cls0 + ' xmark" title="' + esc(tip) + '">X</td>';
+}
+
+function premiumTip(p, pr) {
+  if (pr.disqualified[p.id]) return 'лишён премий: есть минус или прокол';
+  if (pr.credited[p.id]) return 'премия засчитана';
+  return 'засчитается, когда все строки во всех полосах заполнены без проколов';
+}
+
+function rowHint(r, pr) {
+  const S = state.settings;
+  let txt = '';
+  if (r.kind === 'school' && (Number(S.schoolStep) || 0) > 0) txt = '+' + S.schoolStep * (r.num || 1);
+  else if (r.kind === 'line') txt = S.linePremium === 'fixed' ? '+' + (Number(S.linePremiumFixed) || 0) : '+макс';
+  else if (r.kind === 'chance' && S.chancePremium) txt = '+макс';
+  if (!txt) return '';
+  const b = pr.byRow[r.id];
+  return '<i class="rowbonus"' + (b ? ' title="премию забрал ' + esc(playerById(b.pid).name) + '"' : '') + '>' + txt + '</i>';
+}
+
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+/* ---------------- ввод ---------------- */
+function setScore(pid, rid, strip, value, source, isX) {
+  const r = roundById(rid);
+  if (!r) return false;
+  const k = key(pid, rid, strip);
+  const prev = state.cells[k];
+  if (prev && !!prev.x === !!isX && (!isX && Number(prev.v) === Number(value))) return true;
+  snapshot();
+  state.cells[k] = { v: isX ? 0 : Number(value) || 0, x: !!isX, t: state.seq++ };
+  save(); render();
+  const cell = $('#board td.cell[data-p="' + pid + '"][data-r="' + rid + '"][data-s="' + strip + '"]');
+  if (cell) { cell.classList.add('flash'); setTimeout(() => cell.classList.remove('flash'), 800); }
+  const p = playerById(pid);
+  log((source ? source + ': ' : '') + p.name + ', ' + r.name + ' (полоса ' + (strip + 1) + ') = ' + (isX ? 'X' : value), 'ok');
+  speak(p.name + ', ' + speakRow(r) + ', ' + (isX ? 'икс' : RU.toWords(Number(value))));
+  const w = calc().byRow[rid];
+  if (w && w.pid === pid) speak('премия ' + w.value);
+  checkFinished(source);
+  return true;
+}
+
+function speakRow(r) {
+  return /^\d+$/.test(String(r.name).trim()) ? RU.toWords(Number(r.name)) : r.name.toLowerCase();
+}
+
+function checkFinished(source) {
+  const rows = entryRows();
+  if (state.players.some(p => filledCount(p.id) < rows.length * N())) return;
+  const best = state.players.slice().sort((a, b) => grand(b.id) - grand(a.id))[0];
+  toast('Все полосы заполнены. Впереди ' + best.name + ' (' + grand(best.id) + '). Можно закрыть партию.');
+  if (source === 'голос') speak('Лист сыгран, впереди ' + best.name);
+}
+
+/* ---------------- клавиатура ---------------- */
+const pad = { p: null, r: null, s: 0, txt: '' };
+function openPad(pid, rid, strip) {
+  const r = roundById(rid);
+  if (!r) return;
+  pad.p = pid; pad.r = rid; pad.s = strip;
+  const c = cellOf(pid, rid, strip);
+  pad.txt = c && !c.x ? String(c.v) : '';
+  $('#padPlayer').textContent = playerById(pid).name;
+  $('#padRound').textContent = r.name + ' · полоса ' + (strip + 1);
+  const school = r.kind === 'school';
+  const manual = !school && !r.pick;
+  $('#padSchool').classList.toggle('hidden', !school);
+  $('#padPick').classList.toggle('hidden', school || !r.pick);
+  $('#padNumber').classList.toggle('hidden', !manual);
+  $('#padSchoolLink').classList.toggle('hidden', !school);
+  if (school) buildDice(r);
+  else if (r.pick) buildPick(r);
+  else paintPad();
+  $('#padOverlay').classList.remove('hidden');
+}
+
+// Готовые значения строки: шаг 5, список или две строки кнопок (как в «Покере»).
+function pickValues(r) {
+  const p = r.pick || {};
+  if (p.rows) return p.rows.map(row => row.slice());
+  let list = [];
+  if (p.list) list = p.list.slice();
+  else if (p.from != null) for (let v = Number(p.from); v <= Number(p.to); v += Number(p.step) || 5) list.push(v);
+  return [list];
+}
+
+function buildPick(r) {
+  const grid = pickValues(r);
+  $('#padPickHint').textContent = 'очки за «' + r.name + '»: ' + (r.pick && r.pick.rows ? 'нижний ряд — вдвое больше верхнего' : 'выбери готовое');
+  $('#padPickGrid').innerHTML = grid.map(row =>
+    '<div class="pickrow" style="grid-template-columns:repeat(' + row.length + ',1fr)">' +
+    row.map(v => '<button data-v="' + v + '">' + v + '</button>').join('') + '</div>').join('');
+  $$('#padPickGrid button').forEach(b => b.addEventListener('click', () => {
+    const p = pad.p, rid = pad.r, s = pad.s; closePad();
+    setScore(p, rid, s, Number(b.dataset.v), 'кнопки', false);
+  }));
+}
+
+// Для школы: кнопки 0–5 кубиков, очки = (кубиков − 3) × номер, три кубика = Х
+function buildDice(r) {
+  const n = r.num || 1;
+  $('#padDiceHint').textContent = 'сколько кубиков номинала ' + n + ' выпало в этой полосе';
+  $('#diceKeys').innerHTML = [0, 1, 2, 3, 4, 5].map(k => {
+    const v = (k - 3) * n;
+    return '<button data-dice="' + k + '"><b>' + (k === 3 ? '3 · Х' : k) + '</b><i>' +
+      (k === 3 ? '0 очков' : (v > 0 ? '+' + v : v)) + '</i></button>';
+  }).join('');
+  $$('#diceKeys button').forEach(b => b.addEventListener('click', () => {
+    const k = Number(b.dataset.dice);
+    const p = pad.p, rid = pad.r, s = pad.s; closePad();
+    setScore(p, rid, s, (k - 3) * n, 'клавиатура', k === 3);
+  }));
+}
+
+function paintPad() { $('#padDisplay').textContent = (pad.txt === '' || pad.txt === '-') ? '0' : pad.txt; }
+function closePad() { $('#padOverlay').classList.add('hidden'); }
+function padKey(k) {
+  if (k === 'cancel') return closePad();
+  if (k === 'toNumber') { $('#padSchool').classList.add('hidden'); $('#padPick').classList.add('hidden'); $('#padNumber').classList.remove('hidden'); paintPad(); return; }
+  if (k === 'toPick') { const r = roundById(pad.r); $('#padNumber').classList.add('hidden'); $('#padPick').classList.remove('hidden'); buildPick(r); return; }
+  if (k === 'toDice') { const r = roundById(pad.r); $('#padNumber').classList.add('hidden'); $('#padSchool').classList.remove('hidden'); buildDice(r); return; }
+  if (k === 'del') { pad.txt = pad.txt.slice(0, -1); return paintPad(); }
+  if (k === 'neg') { pad.txt = pad.txt.charAt(0) === '-' ? pad.txt.slice(1) : ('-' + pad.txt); return paintPad(); }
+  if (k === 'x') { const { p, r, s } = pad; closePad(); return setScore(p, r, s, 0, 'клавиатура', true); }
+  if (k === 'ok') {
+    const v = parseInt(pad.txt, 10);
+    const { p, r, s } = pad; closePad();
+    return setScore(p, r, s, isNaN(v) ? 0 : v, 'клавиатура', false);
+  }
+  if (/^\d$/.test(k)) { pad.txt = (pad.txt + k).slice(0, 5); return paintPad(); }
+}
+function buildChips() {
+  $('#padChips').innerHTML = [0, 5, 10, 15, 20, 25, 30, 40, 50, 60]
+    .map(v => '<button data-chip="' + v + '">' + v + '</button>').join('');
+  $$('#padChips button').forEach(b => b.addEventListener('click', () => { pad.txt = String(b.dataset.chip); paintPad(); }));
+}
+
+/* ---------------- настройки ---------------- */
+function renderSettings() {
+  $('#playerList').innerHTML = state.players.map(p =>
+    '<div class="set-row"><input data-pname="' + p.id + '" value="' + esc(p.name) + '">' +
+    (state.players.length > 1 ? '<button class="del" data-pdel="' + p.id + '">✕</button>' : '') + '</div>').join('');
+
+  const list = entryRows();
+  $('#roundList').innerHTML = list.map((r, i) =>
+    '<div class="set-row"><span class="kindtag">' + kindName(r.kind) + '</span>' +
+    '<input data-rname="' + r.id + '" value="' + esc(r.name + (r.alias && r.alias.length ? ', ' + r.alias.join(', ') : '')) + '">' +
+    '<button data-rup="' + r.id + '" ' + (i === 0 ? 'disabled' : '') + '>↑</button>' +
+    '<button data-rdown="' + r.id + '" ' + (i === list.length - 1 ? 'disabled' : '') + '>↓</button>' +
+    (list.length > 1 ? '<button class="del" data-rdel="' + r.id + '">✕</button>' : '') + '</div>').join('');
+
+  const S = state.settings;
+  $('#setStrips').value = S.strips;
+  $('#setSchoolStep').value = S.schoolStep;
+  $('#setAllX').value = S.schoolAllXBonus;
+  $('#setPenalty').value = S.schoolPenalty;
+  $('#setLineFixed').value = S.linePremiumFixed;
+  $('#setKillNeg').checked = !!S.killOnNegative;
+  $('#setKillX').checked = !!S.killOnX;
+  $$('[data-rule]').forEach(b => {
+    const f = b.dataset.rule;
+    b.classList.toggle('on', String(f === 'chancePremium' ? (S.chancePremium ? 1 : 0) : S[f]) === b.dataset.val);
+  });
+
+  $$('#playerList input').forEach(inp => inp.addEventListener('input', () => {
+    playerById(inp.dataset.pname).name = inp.value.trim() || 'Игрок';
+    render(); syncGrammar(); save();
+  }));
+  $$('#roundList input').forEach(inp => inp.addEventListener('input', () => {
+    const parts = inp.value.split(',').map(s => s.trim()).filter(Boolean);
+    const r = roundById(inp.dataset.rname);
+    r.name = parts[0] || 'Поле'; r.alias = parts.slice(1);
+    if (r.kind === 'school') { const n = parseInt(String(r.name).replace(/\D/g, ''), 10); if (!isNaN(n)) r.num = n; }
+    render(); syncGrammar(); save();
+  }));
+  $$('#playerList [data-pdel]').forEach(b => b.addEventListener('click', () => {
+    snapshot();
+    const id = b.dataset.pdel;
+    state.players = state.players.filter(p => p.id !== id);
+    Object.keys(state.cells).forEach(k => { if (k.split('|')[0] === id) delete state.cells[k]; });
+    delete state.bank[id];
+    save(); render(); renderSettings(); syncGrammar();
+  }));
+  $$('#roundList [data-rdel]').forEach(b => b.addEventListener('click', () => {
+    snapshot();
+    const id = b.dataset.rdel;
+    state.rounds = state.rounds.filter(r => r.id !== id);
+    Object.keys(state.cells).forEach(k => { if (k.split('|')[1] === id) delete state.cells[k]; });
+    save(); render(); renderSettings(); syncGrammar();
+  }));
+  const move = (id, dir) => {
+    const all = state.rounds;
+    const i = all.findIndex(r => r.id === id);
+    const j = i + dir;
+    if (j < 0 || j >= all.length) return;
+    snapshot();
+    all.splice(j, 0, all.splice(i, 1)[0]);
+    save(); render(); renderSettings();
+  };
+  $$('#roundList [data-rup]').forEach(b => b.addEventListener('click', () => move(b.dataset.rup, -1)));
+  $$('#roundList [data-rdown]').forEach(b => b.addEventListener('click', () => move(b.dataset.rdown, 1)));
+}
+
+function kindName(kind) {
+  return kind === 'school' ? 'школа' : kind === 'chance' ? 'шанс' : 'линия';
+}
+
+function bindRules() {
+  const num = (sel, field, check) => $(sel).addEventListener('change', e => {
+    state.settings[field] = Number(e.target.value) || 0;
+    if (check) state.settings[field] = check(state.settings[field]);
+    save(); render(); renderSettings();
+  });
+  num('#setStrips', 'strips', v => Math.max(1, Math.min(8, Math.round(v))));
+  num('#setSchoolStep', 'schoolStep');
+  num('#setAllX', 'schoolAllXBonus');
+  num('#setPenalty', 'schoolPenalty');
+  num('#setLineFixed', 'linePremiumFixed');
+  $('#setKillNeg').addEventListener('change', e => { state.settings.killOnNegative = e.target.checked; save(); render(); });
+  $('#setKillX').addEventListener('change', e => { state.settings.killOnX = e.target.checked; save(); render(); });
+  $$('[data-rule]').forEach(b => b.addEventListener('click', () => {
+    const f = b.dataset.rule;
+    state.settings[f] = f === 'chancePremium' ? b.dataset.val === '1' : b.dataset.val;
+    save(); render(); renderSettings();
+  }));
+  $('#btnRulesReset').addEventListener('click', () => {
+    snapshot();
+    state.settings = Object.assign({}, DEFAULT_SETTINGS);
+    save(); render(); renderSettings();
+    toast('Правила вернулись к обычным');
+  });
+}
+
+/* ---------------- голос ---------------- */
+function syncGrammar() { Voice.setGrammar(Command.grammarWords(state)); }
+
+function applyCommand(text) {
+  const c = Command.parse(state, text);
+  if (!c) {
+    if (state.voice.wake) { log('пропущено (не назвал игрока): ' + text); return; }
+    log('не понял: ' + text, 'err'); speak('не понял'); toast('Не понял: «' + text + '»', true); return;
+  }
+  switch (c.kind) {
+    case 'set': {
+      let rid = null;
+      if (c.rids && c.rids.length) {
+        rid = c.rids.find(id => firstEmptyStrip(c.pid, id) >= 0) || c.rids[0];
+      } else { const r = nextEmptyRow(c.pid); rid = r ? r.id : null; }
+      if (!rid) { toast('У ' + playerById(c.pid).name + ' все поля заполнены', true); speak('все поля заполнены'); break; }
+      const strip = firstEmptyStrip(c.pid, rid);
+      if (strip < 0) { toast('Строка «' + roundById(rid).name + '» у ' + playerById(c.pid).name + ' заполнена — правь кликом', true); speak('строка заполнена'); break; }
+      setScore(c.pid, rid, strip, c.value, 'голос', c.x);
+      break;
+    }
+    case 'undo': if (undo()) { log('отменено', 'ok'); speak('отменено'); } break;
+    case 'newParty': newParty('голос'); break;
+    case 'reset': resetTotals('голос'); break;
+    case 'totals': announceTotals(); break;
+    case 'bonuses': announcePremium(); break;
+    case 'askPoints': toast('Сколько очков — «' + roundById(c.rid).name + '»?', true); speak('сколько очков'); break;
+  }
+}
+
+function announceTotals() {
+  const list = state.players.map(p => p.name + ' — ' + grand(p.id)).join(', ');
+  log('итоги: ' + list, 'ok'); speak('Итоги. ' + list); toast('Итоги: ' + list);
+}
+
+function announcePremium() {
+  const pr = calc();
+  const list = state.players.map(p => p.name + ' — ' +
+    (pr.disqualified[p.id] ? 'икс' : (pr.premia[p.id] > 0 ? pr.premia[p.id] : 'нет'))).join(', ');
+  log('премии: ' + list, 'ok'); speak('Премии. ' + list); toast('Премии: ' + list);
+}
+
+function newParty(source) {
+  if (!Object.keys(state.cells).length) { toast('Партия и так пустая'); return; }
+  snapshot();
+  state.players.forEach(p => { state.bank[p.id] = (Number(state.bank[p.id]) || 0) + partyTotal(p.id); });
+  state.cells = {};
+  state.party++;
+  save(); render();
+  log('партия закрыта, общий счёт обновлён', 'ok');
+  speak('Партия ' + (state.party - 1) + ' закрыта');
+  toast('Партия закрыта. Общий счёт: ' + state.players.map(p => p.name + ' — ' + state.bank[p.id]).join(', '));
+}
+
+function resetTotals(source) {
+  if (!confirm('Сбросить общий счёт и все поля? Это удалит накопленные очки.')) return;
+  snapshot();
+  const keep = { voice: state.voice, players: state.players, rounds: state.rounds, settings: state.settings };
+  state = Object.assign(defaultState(), keep);
+  save(); render(); renderSettings();
+  log('общий счёт сброшен', 'ok'); speak('Сброшено');
+}
+
+/* ---------------- озвучка, журнал ---------------- */
+let ruVoice = null;
+function speak(text) {
+  if (!state.voice.tts || !window.speechSynthesis) return;
+  try {
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'ru-RU';
+    if (!ruVoice) ruVoice = speechSynthesis.getVoices().find(v => /^ru/i.test(v.lang));
+    if (ruVoice) u.voice = ruVoice;
+    u.rate = 1.08;
+    speechSynthesis.cancel();
+    speechSynthesis.speak(u);
+  } catch (e) { }
+}
+function log(text, cls) {
+  const li = document.createElement('li');
+  li.textContent = new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }) + ' ' + text;
+  if (cls) li.className = cls;
+  const ul = $('#cmdLog');
+  ul.insertBefore(li, ul.firstChild);
+  while (ul.children.length > 8) ul.removeChild(ul.lastChild);
+}
+let toastTimer = null;
+function toast(text, isErr) {
+  const el = $('#toast');
+  el.textContent = text;
+  el.className = 'toast' + (isErr ? ' err' : '');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.add('hidden'), 3400);
+}
+
+/* ---------------- обвязка ---------------- */
+function paintEngine(s) {
+  const b = $('#engineBadge');
+  const name = s.engine === 'online' ? 'интернет' : s.engine === 'offline' ? 'офлайн Vosk' : '—';
+  b.textContent = s.listening ? '🎙 ' + name : '🎤 ' + (s.mode === 'auto' ? 'авто' : s.mode === 'online' ? 'интернет' : 'офлайн');
+  b.className = 'badge ' + (s.listening ? (s.engine === 'offline' && !voskReady ? 'warn' : 'good') : '');
+  if (s.note) b.title = s.note;
+  $('#voiceLabel').textContent = s.listening ? 'остановить' : 'голос';
+  $('#btnVoice').className = s.listening ? 'voice-on' : 'voice-off';
+  $('#btnMic').classList.toggle('on', !!s.listening);
+  $('#btnMic').textContent = s.listening ? 'Остановить' : 'Слушать';
+  $('#engineNote').textContent = s.note || (!voskReady && serverOk
+    ? 'офлайн-модель не найдена — положи папку model рядом с программой' : '');
+  $$('.seg button[data-engine]').forEach(x => x.classList.toggle('on', x.dataset.engine === state.voice.mode));
+  if (!s.listening) { const m = $('#liveMeter'); if (m) m.style.width = '0%'; }
+}
+
+function showTab(name) {
+  $$('.tabs button[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
+  ['players', 'rows', 'rules', 'mic'].forEach(t => { const el = $('#tab-' + t); if (el) el.classList.toggle('hidden', t !== name); });
+  if (name === 'mic') { try { renderMic(); } catch (e) { $('#micNote').textContent = 'список микрофонов не получен: ' + (e && e.message || e); } }
+}
+
+/* ---------------- микрофон ---------------- */
+async function renderMic() {
+  const sel = $('#micList');
+  if (!sel) return;
+  const list = await Voice.devices();
+  const needAsk = list.length && !list[0].label;
+  sel.innerHTML = '<option value="">системный (по умолчанию)</option>' +
+    list.map((d, i) => '<option value="' + d.deviceId + '">' + esc(d.label || ('Микрофон ' + (i + 1))) + '</option>').join('');
+  sel.value = state.voice.deviceId || '';
+  if (sel.value !== (state.voice.deviceId || '')) sel.value = '';
+  if (needAsk) $('#micNote').textContent = 'список без имён: сначала нажми «Проверить» и разреши браузеру микрофон — тогда появятся названия.';
+}
+
+function bindMic() {
+  $('#micList').addEventListener('change', e => {
+    state.voice.deviceId = e.target.value; save();
+    Voice.setDevice(e.target.value);
+    toast('Микрофон выбран, проверь его кнопкой «Проверить»');
+  });
+  $('#btnMicTest').addEventListener('click', async () => {
+    if (Voice.listening) Voice.stop();
+    $('#micHeard').textContent = 'слушаю…';
+    $('#micNote').textContent = 'говори: полоса — громкость, текст — что слышно. «Стоп» — выключить.';
+    const ok = await Voice.test({
+      level: (v) => { $('#micMeter').style.width = Math.round(Math.min(1, v) * 100) + '%'; },
+      text: (t) => { $('#micHeard').textContent = t || '…'; },
+      error: (e) => { $('#micNote').textContent = 'не открыл микрофон: ' + (e && (e.name || e.message) || e); }
+    });
+    if (!ok) $('#micNote').textContent = 'браузер не дал доступ к микрофону — разреши его для 127.0.0.1 и повтори';
+    else renderMic();
+  });
+  $('#btnMicStop').addEventListener('click', () => {
+    Voice.stopTest();
+    $('#micMeter').style.width = '0%';
+    $('#micHeard').textContent = 'нажми «Проверить» и скажи что-нибудь';
+  });
+}
+
+function bind() {
+  $('#btnMic').addEventListener('click', () => Voice.toggle());
+  $('#btnVoice').addEventListener('click', () => Voice.toggle());
+  $$('.seg button[data-engine]').forEach(b => b.addEventListener('click', () => {
+    state.voice.mode = b.dataset.engine; save(); paintEngine(Voice.info()); Voice.setMode(b.dataset.engine);
+  }));
+  $('#chkTts').addEventListener('change', e => { state.voice.tts = e.target.checked; save(); });
+  $('#chkWake').addEventListener('change', e => { state.voice.wake = e.target.checked; save(); });
+  $('#btnUndo').addEventListener('click', () => undo());
+  $('#btnNewParty').addEventListener('click', () => newParty());
+  $('#btnResetTotals').addEventListener('click', () => resetTotals());
+  $('#btnSettings').addEventListener('click', () => { renderSettings(); showTab('players'); $('#setOverlay').classList.remove('hidden'); });
+  $('#btnSetClose').addEventListener('click', () => { $('#setOverlay').classList.add('hidden'); syncGrammar(); });
+  $$('.tabs button[data-tab]').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
+  $('#btnAddPlayer').addEventListener('click', () => {
+    if (state.players.length >= 6) { toast('Максимум 6 игроков', true); return; }
+    snapshot();
+    let i = 1; while (state.players.some(p => p.id === 'p' + i)) i++;
+    state.players.push({ id: 'p' + i, name: 'Игрок ' + i });
+    save(); render(); renderSettings(); syncGrammar();
+  });
+  $('#btnAddRound').addEventListener('click', () => {
+    snapshot();
+    let i = 1; while (state.rounds.some(r => r.id === 'x' + i)) i++;
+    state.rounds.push({ id: 'x' + i, name: 'Поле ' + i, alias: [], kind: 'line', group: 5 });
+    save(); render(); renderSettings(); syncGrammar();
+  });
+  $$('.keys button').forEach(b => b.addEventListener('click', () => padKey(b.dataset.k)));
+  $$('.switch').forEach(b => b.addEventListener('click', () => padKey(b.dataset.k)));
+  $('#padOverlay').addEventListener('click', e => { if (e.target.id === 'padOverlay') closePad(); });
+  bindRules();
+  bindMic();
+  document.addEventListener('keydown', e => {
+    if (e.target && /INPUT|TEXTAREA/.test(e.target.tagName)) return;
+    if (!$('#setOverlay').classList.contains('hidden')) { if (e.key === 'Escape') $('#btnSetClose').click(); return; }
+    if ($('#padOverlay').classList.contains('hidden')) {
+      if (e.key === 'z' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); undo(); }
+      if (e.key === ' ' && e.altKey) { e.preventDefault(); Voice.toggle(); }
+      return;
+    }
+    const school = !$('#padSchool').classList.contains('hidden');
+    if (school && /^[0-5]$/.test(e.key)) { const b = $('#diceKeys button[data-dice="' + e.key + '"]'); if (b) b.click(); return; }
+    if (/^[0-9]$/.test(e.key)) padKey(e.key);
+    else if (e.key === 'Backspace') padKey('del');
+    else if (e.key === 'Enter') padKey('ok');
+    else if (e.key === '-') padKey('neg');
+    else if (e.key === 'x' || e.key === 'ч') padKey('x');
+    else if (e.key === 'Escape') closePad();
+  });
+}
+
+async function boot() {
+  await load();
+  buildChips(); bind(); render(); renderSettings();
+  $('#chkTts').checked = state.voice.tts !== false;
+  $('#chkWake').checked = state.voice.wake !== false;
+  Voice.init({
+    text: (t) => { $('#heardText').textContent = t; applyCommand(t); },
+    partial: (t) => { $('#heardText').textContent = t + '…'; },
+    level: (v) => { const m = $('#liveMeter'); if (m) m.style.width = Math.round(Math.min(1, v) * 100) + '%'; },
+    state: paintEngine
+  });
+  Voice.setDevice(state.voice.deviceId || '');
+  Voice.setMode(state.voice.mode || 'auto');
+  syncGrammar();
+  paintEngine(Voice.info());
+  if (serverOk) setInterval(() => fetch('/api/ping').catch(() => { }), 4000);
+  if (!serverOk) toast('Программа запущена не через DiceScore.exe: офлайн-голос и сохранение в файл недоступны', true);
+  else if (stateRebuilt) toast('Сетка изменилась: теперь по 6 полос на строку — старая партия очищена, имена игроков остались');
+  if (window.speechSynthesis) speechSynthesis.getVoices();
+}
+boot();

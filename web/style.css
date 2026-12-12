@@ -1,0 +1,204 @@
+:root{
+  --bg:#101a16; --panel:#17251f; --panel2:#1e3129; --line:#2c463c;
+  --txt:#eaf3ee; --dim:#9db3a8; --acc:#f2c14e; --ok:#3ddc84; --bad:#ff6b6b;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{
+  background:var(--bg); color:var(--txt);
+  font:16px/1.45 "Segoe UI",system-ui,sans-serif;
+  display:flex; flex-direction:column; overflow:hidden;
+  -webkit-user-select:none; user-select:none;
+}
+button{font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--line);
+  border-radius:10px;padding:10px 14px;cursor:pointer}
+button:hover{border-color:var(--acc)}
+button:active{transform:translateY(1px)}
+small{color:var(--dim)}
+.hidden{display:none !important}
+
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:12px}
+.brand .dice{font-size:34px;color:var(--acc)}
+.brand b{font-size:19px;display:block}
+.brand small{display:block}
+.head-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.badge{padding:6px 10px;border-radius:999px;background:#0c1512;border:1px solid var(--line);
+  color:var(--dim);font-size:13px;white-space:nowrap}
+.badge.good{color:var(--ok);border-color:#2a6b48}
+.badge.warn{color:var(--acc);border-color:#6b5a2a}
+button.voice-on{background:#2a4b3a;border-color:var(--ok);color:var(--ok)}
+
+main{flex:1;display:flex;min-height:0}
+.board-wrap{flex:1;overflow:auto;padding:14px 16px}
+.hint{color:var(--dim);margin:12px 2px 40px}
+
+table.board{border-collapse:separate;border-spacing:0;width:100%;table-layout:fixed}
+.board th,.board td{border-bottom:1px solid var(--line);border-right:1px solid var(--line);
+  padding:0;background:var(--panel)}
+.board thead th{position:sticky;top:0;z-index:3;background:var(--panel2);padding:6px 8px;font-size:17px}
+.board th.rowhead{position:sticky;left:0;z-index:2;text-align:left;padding:4px 10px;
+  width:210px;font-weight:600;background:var(--panel2)}
+.board thead th.corner{z-index:4;left:0}
+.board td.cell{min-width:100px;height:38px;text-align:center;font-size:18px;cursor:pointer;position:relative}
+.board td.cell:hover{outline:2px solid var(--acc);outline-offset:-2px}
+.board td.cell.empty{color:#85a294}
+.board td.cell.set{background:#12291f}
+.board td.cell.flash{animation:flash .8s ease-out}
+@keyframes flash{0%{background:var(--acc);color:#101a16}100%{background:#12291f}}
+.board tr.total td,.board tr.total th{background:#0f2019;font-size:19px;font-weight:700;height:40px}
+.board tr.grand td,.board tr.grand th{background:#1b2c17;font-size:21px;font-weight:800;color:var(--acc);height:44px}
+.board td.lead{box-shadow:inset 4px 0 0 var(--ok)}
+.board thead th .pname{display:block;font-size:17px}
+.board thead th.turn .pname{color:var(--acc)}
+.board thead th .psub{display:block;font-size:12px;color:var(--dim);font-weight:400}
+
+aside.panel{width:320px;background:var(--panel);border-left:1px solid var(--line);
+  padding:14px;overflow:auto;display:flex;flex-direction:column;gap:10px}
+aside h3{margin:6px 0 2px;font-size:14px;text-transform:uppercase;letter-spacing:.6px;color:var(--dim)}
+button.mic{width:100%;padding:20px;font-size:22px;border-radius:16px;background:var(--panel2)}
+button.mic.on{background:#2f5c44;border-color:var(--ok);color:#d9ffe9;animation:pulse 1.6s infinite}
+@keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(61,220,132,.45)}50%{box-shadow:0 0 0 12px rgba(61,220,132,0)}}
+.heard{background:#0c1512;border:1px solid var(--line);border-radius:10px;padding:8px 10px;min-height:56px}
+.heard-text{font-size:17px;margin-top:2px;word-break:break-word}
+.seg{display:flex;gap:6px;margin-top:4px}
+.seg button{flex:1;padding:7px 4px;font-size:13px}
+.seg button.on{background:#2a4b3a;border-color:var(--ok);color:var(--ok)}
+.note{display:block;margin-top:6px;font-size:12px;min-height:14px}
+.tts{display:flex;gap:8px;align-items:center;color:var(--dim);font-size:14px}
+.tts input[type=checkbox]{width:20px;height:20px;accent-color:var(--ok)}
+ul.log{list-style:none;margin:0;padding:0;font-size:13px;color:var(--dim);display:flex;flex-direction:column;gap:4px}
+ul.log li{border-left:2px solid var(--line);padding-left:8px}
+ul.log li.ok{color:var(--txt);border-color:var(--ok)}
+ul.log li.err{color:var(--bad);border-color:var(--bad)}
+button.danger{background:#3a1f22;border-color:#6b3236;color:#ffc9c9;margin-top:auto}
+
+.overlay{position:fixed;inset:0;background:rgba(4,10,8,.75);display:flex;
+  align-items:center;justify-content:center;z-index:20}
+.pad,.settings{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:18px}
+.pad{width:390px}
+.pad-head{display:flex;gap:14px;margin-bottom:10px}
+.pad-head>div{flex:1}
+.pad-name{font-size:19px;font-weight:700}
+.pad-display{background:#0c1512;border:1px solid var(--line);border-radius:12px;
+  text-align:right;font-size:44px;padding:8px 14px;margin-bottom:10px;min-height:66px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.chips button{padding:6px 10px;font-size:14px}
+.keys{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.keys button{height:62px;font-size:26px}
+.keys button.fn{font-size:22px}
+.keys button.zero{font-size:26px}
+.keys button.wide{grid-column:1/4;font-size:18px}
+.keys button.ok{background:#2a5c3f;border-color:var(--ok);color:#dcffea}
+.pad .close{width:100%;margin-top:10px;background:transparent;color:var(--dim)}
+
+.settings{width:min(760px,94vw);max-height:90vh;overflow:auto;display:block}
+.settings h3{margin:0 0 8px}
+.tabs{display:flex;gap:6px;align-items:center;margin-bottom:14px;position:sticky;top:-18px;
+  background:var(--panel);padding:8px 0 10px;z-index:2}
+.tabs button{padding:9px 14px}
+.tabs button.on{background:#2a4b3a;border-color:var(--ok);color:var(--ok)}
+.tabs .ok{margin-left:auto;background:#2a5c3f;border-color:var(--ok);color:#dcffea}
+.tab{display:flex;flex-direction:column;gap:8px}
+.set-list{display:flex;flex-direction:column;gap:6px}
+.set-row{display:flex;gap:6px;align-items:center}
+.kindtag{font-size:11px;color:var(--dim);border:1px solid var(--line);border-radius:8px;
+  padding:3px 7px;min-width:52px;text-align:center}
+.set-row input{flex:1;background:#0c1512;border:1px solid var(--line);border-radius:8px;
+  color:var(--txt);padding:9px 10px;font-size:16px;-webkit-user-select:text;user-select:text}
+.set-row button{padding:8px 10px;min-width:40px}
+.set-row .del{color:var(--bad)}
+.add{margin-top:8px}
+.rules{display:flex;flex-direction:column;gap:12px}
+.rules label{display:flex;flex-direction:column;gap:6px;font-size:16px}
+.rules label span{display:flex;gap:8px;align-items:center;color:var(--dim);font-size:14px;flex-wrap:wrap}
+.rules input[type=number]{width:96px;background:#0c1512;border:1px solid var(--line);border-radius:8px;
+  color:var(--txt);padding:8px;font-size:17px;-webkit-user-select:text;user-select:text}
+.rules label.chk{flex-direction:row;align-items:center;color:var(--txt)}
+.rules label.chk input{width:20px;height:20px;accent-color:var(--ok)}
+.seg.small button{padding:7px 10px;font-size:13px;flex:0 0 auto}
+.rules button{align-self:flex-start}
+
+.toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);  background:#0c1512;border:1px solid var(--acc);color:var(--txt);padding:14px 22px;
+  border-radius:14px;font-size:18px;z-index:40;max-width:80vw;text-align:center}
+.toast.err{border-color:var(--bad);color:#ffd4d4}
+
+/* Разделители групп, премия ряда, X и минусы */
+.board tr.sep th,.board tr.sep td{height:14px;background:#0b1310;border:0;padding:0}
+.board th.rowhead i.rowbonus{display:block;font-size:12px;font-weight:400;color:var(--acc);opacity:.85}
+.board td.cell i.plus{position:absolute;top:2px;right:4px;font-size:12px;font-style:normal;color:#0d1a13;
+  background:var(--acc);border-radius:8px;padding:0 5px}
+.board td.cell.won{background:#20361f;box-shadow:inset 0 0 0 2px var(--acc)}
+.board td.cell.xmark{color:#ff9a9a;background:#241a1c;font-weight:700}
+.board td.cell.neg{color:#ff9a9a}
+.board td.cell.readonly{cursor:default;background:#182a20}
+.board td.cell.readonly:hover{outline:0}
+.board td.cell.blocked{opacity:.6}
+.board tr.premia th,.board tr.premia td{background:#1d2b17;font-weight:700;font-size:20px}
+.board tr.curline th.rowhead{box-shadow:inset 4px 0 0 var(--acc)}
+.board td.cell.next{background:#132a35}
+.board td.cell.next:hover{outline:2px solid #6cc7ff;outline-offset:-2px}
+.board td.cell.next::after{content:"ход";position:absolute;bottom:0;left:4px;font-size:10px;color:#6cc7ff}
+
+/* школа, премия, штраф, клавиатура кубиков */
+.board th.rowhead i.rowbonus{float:right;font-size:12px;font-weight:400;font-style:normal;
+  color:var(--acc);opacity:.9}
+.board tr.sep th,.board tr.sep td{height:10px}
+.board td.cell.schoolx{color:var(--ok);background:#143024;font-weight:700}
+.board td.cell.pending{opacity:.55}
+.board tr.autoline th,.board tr.autoline td{background:#241a1c;color:#ffbcbc;font-size:17px;height:34px}
+.board tr.autoline td.empty{color:#6b7f75;background:var(--panel)}
+.dicepad{display:flex;flex-direction:column;gap:10px}
+.dicetext{color:var(--dim);font-size:14px}
+.dicekeys{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.dicekeys button{height:74px;display:flex;flex-direction:column;gap:2px;align-items:center;justify-content:center}
+.dicekeys button b{font-size:26px;font-weight:700}
+.dicekeys button i{font-size:15px;font-style:normal;color:var(--acc)}
+.dicekeys button:nth-child(4) i{color:var(--ok)}
+.switch{background:transparent;color:var(--dim);font-size:14px;margin-top:8px}
+.pad .close{margin-top:10px;background:transparent;color:var(--dim)}
+.pad{width:420px}
+
+/* ---- сетка: 6 полос + клетка премии на каждую строку ---- */
+.board{font-size:15px}
+.board th.rowhead{width:132px;padding:3px 8px;font-size:15px}
+.board th.rowhead i.rowbonus{font-size:11px}
+.board td.cell{height:32px;min-width:38px;font-size:16px}
+.board thead th{padding:5px 6px}
+.board thead tr:first-child th{top:0}
+.board tr.strips th{position:sticky;top:46px;z-index:3;background:#14231c;color:var(--dim);
+  font-size:11px;font-weight:400;height:18px;padding:1px 2px;border-bottom:1px solid var(--line)}
+.board tr.strips th.pr{color:var(--acc)}
+.board tr.strips th.corner{left:0;z-index:5}
+.board td.prcell{background:#152518;color:var(--acc);font-size:14px;cursor:default;
+  border-left:2px solid var(--acc);min-width:44px}
+.board td.prcell:hover{outline:0}
+.board td.prcell.wait{color:#7e978a;font-size:12px}
+.board td.prcell.na{color:#4d6558;border-left-color:#2c463c}
+.board td.prcell.won{background:#20361f}
+.board td.sum{background:#101d17;color:#93ab9f;font-size:14px}
+.board td.total-cell{color:var(--txt);font-weight:700;background:#0f2019}
+.board td.ptotal{font-size:18px;font-weight:800;border-left:2px solid var(--acc)}
+.board td.lead{box-shadow:inset 0 0 0 2px var(--ok)}
+.board tr.total td,.board tr.total th{height:34px;font-size:17px}
+.board tr.grand td,.board tr.grand th{height:38px;font-size:19px}
+.board td.cell.next::after{font-size:9px}
+
+/* жирный разделитель между игроками */
+.board th.pstart,.board td.pstart{border-left:3px solid #4d6558}
+.board thead th.pstart{border-left:3px solid var(--acc)}
+
+/* готовые значения поля */
+.pickgrid{display:flex;flex-direction:column;gap:8px;margin:10px 0}
+.pickrow{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}
+.pickrow button{height:56px;font-size:19px;font-weight:700;background:#1b2f26;color:var(--txt);
+  border:1px solid var(--line);border-radius:10px}
+.pickrow button:hover{background:#274436;border-color:var(--acc)}
+.pickfoot{display:flex;flex-direction:column;gap:8px}
+
+/* индикатор уровня микрофона */
+.meter{height:10px;background:#12211a;border:1px solid var(--line);border-radius:6px;overflow:hidden;margin:8px 0}
+.meter.big{height:22px}
+.meter-fill{height:100%;width:0%;background:linear-gradient(90deg,#3fae6f,#d8c14a 70%,#d8643f);transition:width .08s linear}
+#micList{width:100%;padding:9px;background:#12211a;color:var(--txt);border:1px solid var(--line);border-radius:8px}
