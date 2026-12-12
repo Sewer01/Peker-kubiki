@@ -96,7 +96,7 @@ const Command = (() => {
     });
     if (!best) return null;
     const order = rounds.filter(r => hits.indexOf(r.id) >= 0).map(r => r.id);
-    return { ids: order, idx: best.idx, len: best.len };
+    return { ids: order, idx: best.idx, len: best.len, exact: best.exact };
   }
 
   // kind: set | undo | newParty | reset | totals | bonuses | askPoints
@@ -175,7 +175,9 @@ const Command = (() => {
     if (has('партия')) return { kind: 'newParty', said: said };
     if (!p && has('премия', 'премии')) return { kind: 'bonuses', said: said };
     if (!p && !r && has('итог', 'итоги', 'всего')) return { kind: 'totals', said: said };
-    if (r && !num && !isX) return { kind: 'askPoints', pid: p ? p.id : null, rid: r.ids[0], said: said };
+    // Спрашивать «сколько очков?» только когда строка названа точно: иначе любое похожее слово
+    // заставляет программу задавать вопрос и ждать ответ.
+    if (r && r.exact && !num && !isX) return { kind: 'askPoints', pid: p ? p.id : null, rid: r.ids[0], said: said };
     return null;
   }
 

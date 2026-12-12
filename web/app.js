@@ -639,9 +639,15 @@ function setScore(pid, rid, strip, value, source, isX) {
   if (moved) toast('По порядку: ' + r.name + ', полоса ' + (strip + 1), true);
   log((source ? source + ': ' : '') + p.name + ', ' + r.name + ' (полоса ' + (strip + 1) + ') = ' + (isX ? 'X' : value) +
     (moved ? ' — по порядку' : ''), 'ok');
-  speak(p.name + ', ' + speakRow(r) + ', ' + (isX ? 'икс' : RU.toWords(Number(value))));
-  const w = calc().byRow[rid];
-  if (w && w.pid === pid) speak('премия ' + w.value);
+  const pr = calc();
+  const won = [];
+  if (pr.byRow[rid] && pr.byRow[rid].pid === pid) won.push('премия строки ' + pr.byRow[rid].value);
+  if (pr.byCol[strip] && pr.byCol[strip].pid === pid) won.push('премия колонки ' + pr.byCol[strip].value);
+  const bonusAllX = (pr.strip[pid + '|' + strip] || {}).bonusAllX || 0;
+  if (bonusAllX) won.push('сверхпремия ' + bonusAllX);
+  speak(p.name + ', ' + speakRow(r) + ', ' + (isX ? 'икс' : RU.toWords(Number(value))) +
+    (won.length ? '. ' + won.join(', ') : ''));
+  pauseVoice(1700);                       // следующий игрок говорит после паузы
   checkFinished(source);
   return true;
 }
@@ -878,14 +884,21 @@ function answerToPending(text) {
   return { x: false, value: Math.max(-9999, Math.min(999999, num.value)) };
 }
 
-// Очки, которых нет в списке строки: не записываем, подсказываем допустимые.
+// Очки, которых нет в списке строки: не записываем, коротко говорим об этом.
 function rejectValue(row, value) {
-  const list = Command.pickList(row) || [];
-  const how = row.kind === 'school' ? ' Можно назвать количество кубиков: «четыре кубика».' : '';
-  const words = list.map(v => (v < 0 ? 'минус ' : '') + RU.toWords(Math.abs(v))).join(', ');
-  toast('В «' + row.name + '» столько нет. Есть: ' + list.join(', ') + how, true);
-  speak('столько очков нет, есть ' + words);
+  toast('В «' + row.name + '» столько нет', true);
+  speak('таких очков нет');
   log('отклонено: ' + row.name + ' = ' + value + ' (таких очков нет)', 'err');
+}
+
+// Пауза после ввода/озвучки: микрофон не должен подхватывать эхо программы и обрывки
+// фраз следующего игрока, пока запись ещё не осмыслена.
+let voicePauseUntil = 0;
+function pauseVoice(ms) { voicePauseUntil = Math.max(voicePauseUntil, Date.now() + (ms || 1200)); }
+function voiceBusy() {
+  if (Date.now() < voicePauseUntil) return 'пауза после ввода';
+  if (state.voice.tts && window.speechSynthesis && speechSynthesis.speaking) return 'программа отвечает';
+  return null;
 }
 
 function applyCommand(text) {
@@ -992,6 +1005,8 @@ function speak(text) {
     if (!ruVoice) ruVoice = speechSynthesis.getVoices().find(v => /^ru/i.test(v.lang));
     if (ruVoice) u.voice = ruVoice;
     u.rate = 1.08;
+    u.onend = () => pauseVoice(600);
+    u.onerror = () => pauseVoice(600);
     speechSynthesis.cancel();
     speechSynthesis.speak(u);
   } catch (e) { }
@@ -1131,7 +1146,13 @@ async function boot() {
   $('#chkTts').checked = state.voice.tts !== false;
   $('#chkWake').checked = state.voice.wake !== false;
   Voice.init({
-    text: (t) => { $('#heardText').textContent = t; applyCommand(t); },
+    text: (t) => {
+      $('#heardText').textContent = t;
+      const busy = voiceBusy();
+      if (busy) { log('голос пропущен (' + busy + '): ' + t); return; }
+      applyCommand(t);
+      pauseVoice(1400);                      // даём договорить и не слушаем собственную озвучку
+    },
     partial: (t) => { $('#heardText').textContent = t + '…'; },
     level: (v) => { const m = $('#liveMeter'); if (m) m.style.width = Math.round(Math.min(1, v) * 100) + '%'; },
     state: paintEngine
