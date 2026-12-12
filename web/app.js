@@ -339,7 +339,7 @@ function render() {
   });
   h += '</tr><tr class="strips">';
   state.players.forEach((p, pi) => {
-    for (let s = 0; s < strips; s++) h += '<th class="st' + (pi ? ' pstart' : '') + (s ? '' : ' first') + '">' + (s + 1) + '</th>';
+    for (let s = 0; s < strips; s++) h += '<th class="st' + (pi && !s ? ' pstart' : '') + '">' + (s + 1) + '</th>';
     h += '<th class="st pr" title="Премия строки">пр.</th>';
   });
   h += '</tr></thead><tbody>';
@@ -359,40 +359,40 @@ function render() {
   // премия за колонку (полосу) — сразу после Покера
   h += sepRow(perPlayer);
   h += '<tr class="colprem"><th class="rowhead" title="Премия за первое закрытие колонки целиком: максимум в колонке">Премия колонки</th>';
-  state.players.forEach(p => {
+  state.players.forEach((p, pi) => {
     for (let s = 0; s < strips; s++) h += colPremiumCell(p, s, pr);
-    let colSum = 0;
-    for (let s = 0; s < strips; s++) { const b = pr.byCol[s]; if (b && b.pid === p.id) colSum += b.value; }
-    h += '<td class="cell readonly ptotal ' + (colSum > 0 ? 'set' : 'empty') +
-      '" title="сумма премий за закрытые колонки">' + (colSum > 0 ? colSum : '·') + '</td>';
+    h += '<td class="cell readonly prcell na' + '" title="итоги премий — в строке «Итог полос»">·</td>';
   });
   h += '</tr>';
 
-  // итоги
+  // итоги: по полосам, а в колонке премий — сумма самих премий
   h += sepRow(perPlayer);
-  h += '<tr class="total"><th class="rowhead" title="Очки полосы и штраф за минус в школе">Итог полос</th>';
+  h += '<tr class="total"><th class="rowhead" title="Очки каждой полосы; в клетке «пр.» — сумма премий">Итог полос</th>';
   state.players.forEach((p, pi) => {
     for (let s = 0; s < strips; s++) {
       const st = pr.strip[p.id + '|' + s];
       h += '<td class="cell readonly sum' + (pi && !s ? ' pstart' : '') + (st.penalty ? ' neg' : '') + '" title="очки ' + st.points +
         (st.penalty ? ', штраф ' + st.penalty : '') + '">' + (st.filled ? stripPoints(p.id, s) : '·') + '</td>';
     }
-    h += '<td class="cell readonly sum total-cell">' + sheetPoints(p.id) + '</td>';
-  });
-  h += '</tr>';
-
-  h += '<tr class="premia"><th class="rowhead" title="Сумма премий за строки и колонки + бонус за всю школу Х">Премия</th>';
-  state.players.forEach((p, pi) => {
     const v = pr.premia[p.id];
-    h += '<td class="cell readonly' + (pi ? ' pstart' : '') + '" colspan="' + strips + '" title="' + premiumTip(p, pr) + '"></td>';
-    h += '<td class="cell readonly ptotal ' + (v > 0 ? 'set' : 'empty') +
-      '" title="' + premiumTip(p, pr) + '">' + (v > 0 ? v : '·') + '</td>';
+    h += '<td class="cell readonly sum total-cell" title="' + premiumTip(p, pr) + '">' + (v > 0 ? v : '·') + '</td>';
   });
   h += '</tr>';
 
-  h += '<tr class="total"><th class="rowhead">Итог партии</th>';
+  // итог партии — разница относительно лидера: сразу видно, кто сколько выигрывает
+  const totals = state.players.map(p => partyTotal(p.id));
+  const leadVal = Math.max.apply(null, totals);
+  const rivals = totals.filter(v => v < leadVal);
+  const leadGap = rivals.length ? leadVal - Math.max.apply(null, rivals) : 0;
+  h += '<tr class="total"><th class="rowhead" title="Относительно лидера партии: у лидера плюс (отрыв), у остальных минус (отставание)">Итог партии</th>';
   state.players.forEach((p, pi) => {
-    h += '<td class="cell readonly' + (pi ? ' pstart' : '') + '" colspan="' + perPlayer + '">' + partyTotal(p.id) + '</td>';
+    const t = partyTotal(p.id);
+    const diff = t === leadVal ? leadGap : t - leadVal;
+    const cls = 'cell readonly diff' + (pi ? ' pstart' : '') + (diff > 0 ? ' up' : diff < 0 ? ' down' : '');
+    h += '<td class="' + cls + '" colspan="' + perPlayer + '" title="очки ' + t +
+      (pr.premia[p.id] > 0 ? ', из них премии ' + pr.premia[p.id] : '') + '">' +
+      (diff > 0 ? '+' : diff < 0 ? '-' : '0') + (diff === 0 ? '' : Math.abs(diff)) +
+      '<span class="absg">всего ' + t + '</span></td>';
   });
   h += '</tr><tr class="grand"><th class="rowhead">Всего с прошлых партий</th>';
   state.players.forEach((p, pi) => {
@@ -441,6 +441,7 @@ function premiumCell(p, r, pr) {
   const dead = pr.deadRow[p.id + '|' + r.id];
   if (dead) return '<td class="cell readonly prcell xmark" title="премия строки снята: ' + dead + ' в этой строке">X</td>';
   if (w && w.pid === p.id) { txt = '+' + w.value; cls += ' won'; }
+  else if (w) { txt = 'X'; cls += ' xmark'; }          // премию уже забрал другой — сразу видно
   else if (!st.closed) { txt = st.filled ? st.filled + '/' + N() : '·'; cls += ' wait'; }
   else { txt = 'X'; cls += ' xmark'; }
   const tip = w && w.pid === p.id ? 'премия за первое закрытие строки: +' + w.value
@@ -458,6 +459,7 @@ function colPremiumCell(p, s, pr) {
   const dead = pr.deadCol[p.id + '|' + s];
   if (dead) return '<td class="' + cls0 + ' xmark" title="премия колонки снята: ' + dead + ' в этой колонке">X</td>';
   if (w && w.pid === p.id) return '<td class="' + cls0 + ' won" title="колонка закрыта первой: +' + w.value + '">' + '+' + w.value + '</td>';
+  if (w) return '<td class="' + cls0 + ' xmark" title="премию колонки забрал ' + esc(playerById(w.pid).name) + '">X</td>';
   if (!st.closed) {
     const tip = w ? 'премию колонки забрал ' + playerById(w.pid).name : 'колонка закрыта не полностью: ' + st.filled + ' из ' + entryRows().length;
     return '<td class="' + cls0 + ' wait" title="' + esc(tip) + '">' + (st.filled ? st.filled + '/' + entryRows().length : '·') + '</td>';
