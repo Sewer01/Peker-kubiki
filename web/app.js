@@ -8,11 +8,11 @@ const key = (p, r, s) => p + '|' + r + '|' + s;
 // pick — готовые значения для быстрого выбора (шаг 5), rows — две строки кнопок.
 const DEFAULT_ROWS = [
   { id: 'n1', name: '1', alias: ['один', 'первый', 'единицы', 'единички', 'единка'], kind: 'school', num: 1, group: 0 },
-  { id: 'n2', name: '2', alias: ['два', 'второй', 'двойки', 'двойка'], kind: 'school', num: 2, group: 0 },
-  { id: 'n3', name: '3', alias: ['три', 'третий', 'тройки'], kind: 'school', num: 3, group: 0 },
-  { id: 'n4', name: '4', alias: ['четыре', 'четвёртый', 'четвёрки', 'четверки', 'четвёрка'], kind: 'school', num: 4, group: 0 },
-  { id: 'n5', name: '5', alias: ['пять', 'пятый', 'пятёрки', 'пятьерки', 'пятёрка'], kind: 'school', num: 5, group: 0 },
-  { id: 'n6', name: '6', alias: ['шесть', 'шестой', 'шестёрки', 'шестерки', 'шестёрка'], kind: 'school', num: 6, group: 0 },
+  { id: 'n2', name: '2', alias: ['два', 'второй', 'двойки', 'двойка', 'двести'], kind: 'school', num: 2, group: 0 },
+  { id: 'n3', name: '3', alias: ['три', 'третий', 'тройки', 'триста'], kind: 'school', num: 3, group: 0 },
+  { id: 'n4', name: '4', alias: ['четыре', 'четвёртый', 'четвёрки', 'четверки', 'четвёрка', 'четыреста'], kind: 'school', num: 4, group: 0 },
+  { id: 'n5', name: '5', alias: ['пять', 'пятый', 'пятёрки', 'пятьерки', 'пятёрка', 'пятьсот'], kind: 'school', num: 5, group: 0 },
+  { id: 'n6', name: '6', alias: ['шесть', 'шестой', 'шестёрки', 'шестерки', 'шестёрка', 'шестьсот'], kind: 'school', num: 6, group: 0 },
   { id: 'para', name: 'Пара', alias: ['одна пара'], kind: 'line', group: 1, pick: { from: 5, to: 25, step: 5 } },
   { id: 'trip', name: 'Тройка', alias: ['три одинаковых', 'три одинаковые', 'треугольник', 'треуголник'], kind: 'line', group: 1, pick: { from: 5, to: 35, step: 5 } },
   { id: 'kare', name: 'Каре', alias: ['четыре одинаковых', 'четыре одинаковые', 'квадрат'], kind: 'line', group: 1, pick: { from: 5, to: 50, step: 5 } },
@@ -943,6 +943,12 @@ function applyCommand(text) {
         const what = (c.rids && c.rids.length) ? 'строка «' + roundById(c.rids[0]).name + '»' : 'лист';
         toast('У ' + playerById(c.pid).name + ' ' + what + ' заполнена — правь кликом', true);
         speak('уже заполнено');
+        break;
+      }
+      if (!c.x && Math.abs(c.value) > 200) {
+        toast('Голосом такие большие очки не записываю', true);
+        speak('таких очков не бывает');
+        log('отклонено: ' + c.value + ' — слишком много для голоса', 'err');
         break;
       }
       if (!Command.valueAllowed(state, t.rid, c.value, c.x)) { rejectValue(roundById(t.rid), c.value); break; }
