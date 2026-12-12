@@ -117,6 +117,30 @@ namespace DiceScore
                 Respond(stream, 200, "application/json", Encoding.UTF8.GetBytes("{\"ok\":true}"));
                 return;
             }
+            if (path == "/api/update")
+            {
+                try
+                {
+                    if (method == "POST")
+                    {
+                        string msg = Updater.UpdateNowAsync().GetAwaiter().GetResult();
+                        Respond(stream, 200, "application/json; charset=utf-8",
+                            Encoding.UTF8.GetBytes("{\"ok\":true,\"message\":\"" + Json.Escape(msg) + "\"}"));
+                    }
+                    else
+                    {
+                        var info = Updater.CheckAsync().GetAwaiter().GetResult();
+                        Respond(stream, 200, "application/json; charset=utf-8",
+                            Encoding.UTF8.GetBytes(JsonSerializer.Serialize(info)));
+                    }
+                }
+                catch (Exception e)
+                {
+                    Respond(stream, 500, "application/json; charset=utf-8",
+                        Encoding.UTF8.GetBytes("{\"ok\":false,\"error\":\"" + Json.Escape(e.Message) + "\"}"));
+                }
+                return;
+            }
             if (path == "/api/state")
             {
                 if (method == "POST" && body != null)

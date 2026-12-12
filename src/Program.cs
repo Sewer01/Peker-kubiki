@@ -83,6 +83,7 @@ namespace DiceScore
             {
                 var menu = new ContextMenuStrip();
                 menu.Items.Add("Открыть окно игры", null, (s, e) => OpenBrowser(url));
+                menu.Items.Add("Проверить обновления", null, (s, e) => CheckUpdates());
                 menu.Items.Add(new ToolStripSeparator());
                 menu.Items.Add("Выход", null, (s, e) => { ExitThread(); });
 
@@ -245,6 +246,38 @@ namespace DiceScore
 
         /* ---------- журнал ---------- */
         static void Log(string message) { AppLog.Write(message); }
+
+        static void CheckUpdates()
+        {
+            var info = Updater.CheckAsync().GetAwaiter().GetResult();
+            if (!info.installed)
+            {
+                MessageBox.Show("Есть версия " + (string.IsNullOrEmpty(info.version) ? "— обновления не найдены" : info.version) +
+                    ". Эта копия запущена не из папки установки, поэтому сама себя она не перезаписывает." +
+                    Environment.NewLine + Environment.NewLine + "Установи программу инсталлятором — тогда обновления будут приходить сами.",
+                    "Покер на кубиках", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            if (!info.available)
+            {
+                MessageBox.Show("Обновлений нет. Стоит версия " + info.current + ".",
+                    "Покер на кубиках", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            if (MessageBox.Show("Доступна версия " + info.version + " (сейчас " + info.current + ")." +
+                    Environment.NewLine + "Скачать и установить? Игра закроется и откроется сама.",
+                    "Покер на кубиках", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            try
+            {
+                string path = Updater.DownloadAsync(info).GetAwaiter().GetResult();
+                Updater.Run(path);
+            }
+            catch (Exception e)
+            {
+                MessageBox.Show("Не получилось обновить: " + e.Message, "Покер на кубиках",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
 
         static void Fatal(string message)
         {

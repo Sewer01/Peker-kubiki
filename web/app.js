@@ -1160,11 +1160,36 @@ function bind() {
   });
 }
 
+/* Обновление программы: показываем значок только у установленной копии (из %LOCALAPPDATA%\Programs) */
+async function checkUpdate() {
+  const b = $('#updBadge');
+  if (!b || !serverOk) return;
+  try {
+    const r = await fetch('/api/update');
+    if (!r.ok) return;
+    const u = await r.json();
+    if (!u.available || !u.installed) { b.classList.add('hidden'); return; }
+    b.classList.remove('hidden');
+    b.textContent = '⬆ обновление ' + u.version;
+    b.title = 'Сейчас стоит ' + u.current + '. Нажми, чтобы установить новую версию.';
+    b.onclick = async () => {
+      if (!confirm('Установить версию ' + u.version + '? Игра закроется и откроется сама.')) return;
+      b.textContent = '⬆ скачиваю…';
+      try {
+        const res = await fetch('/api/update', { method: 'POST' });
+        const j = await res.json();
+        b.textContent = '⬆ ' + (j.message || 'устанавливаю');
+      } catch (e) { b.textContent = '⬆ не получилось'; }
+    };
+  } catch (e) { /* интернета нет — молчим */ }
+}
+
 async function boot() {
   await load();
   buildChips(); bind(); render(); renderSettings();
   $('#chkTts').checked = state.voice.tts !== false;
   $('#chkWake').checked = state.voice.wake !== false;
+  setTimeout(() => { checkUpdate(); }, 4000);
   Voice.init({
     text: (t) => {
       $('#heardText').textContent = t;
