@@ -207,7 +207,7 @@ function calc(force) {
   if (calcCache && !force) return calcCache;
   const S = state.settings, strips = N();
   const rows = entryRows();
-  const res = { row: {}, byRow: {}, byCol: {}, strip: {}, premia: {}, lost: {}, credited: {}, deadRow: {}, deadCol: {} };
+  const res = { row: {}, byRow: {}, byCol: {}, strip: {}, premia: {}, rowPrems: {}, colPrems: {}, lost: {}, credited: {}, deadRow: {}, deadCol: {} };
 
   // 1) состояние каждой строки у каждого игрока
   state.players.forEach(p => {
@@ -302,20 +302,23 @@ function calc(force) {
     res.byCol[s] = { pid: cand[0].p.id, value: value };
   }
 
-  // 4) премия игрока: премии его строк и колонок + бонусы за «всю школу Х»
+  // 4) премии игрока: отдельно по строкам и отдельно по колонкам (+ бонус «вся школа Х» — он за колонку)
   state.players.forEach(p => {
-    let sum = 0, lost = 0;
+    let sum = 0, lost = 0, byRows = 0, byCols = 0;
     rows.forEach(r => {
       const b = res.byRow[r.id];
-      if (b && b.pid === p.id) sum += b.value; else if (res.deadRow[p.id + '|' + r.id]) lost++;
+      if (b && b.pid === p.id) { sum += b.value; byRows += b.value; } else if (res.deadRow[p.id + '|' + r.id]) lost++;
     });
     for (let s = 0; s < strips; s++) {
       const b = res.byCol[s];
-      if (b && b.pid === p.id) sum += b.value;
+      if (b && b.pid === p.id) { sum += b.value; byCols += b.value; }
+      byCols += res.strip[p.id + '|' + s].bonusAllX;
       sum += res.strip[p.id + '|' + s].bonusAllX;
       if (res.deadCol[p.id + '|' + s]) lost++;
     }
     res.premia[p.id] = sum;
+    res.rowPrems[p.id] = byRows;
+    res.colPrems[p.id] = byCols;
     res.lost[p.id] = lost;
     res.credited[p.id] = true;
   });
@@ -330,33 +333,36 @@ const premiumOf = (pid) => calc().premia[pid] || 0;
 const partyTotal = (pid) => sheetPoints(pid) + premiumOf(pid);
 const grand = (pid) => (Number(state.bank[pid]) || 0) + partyTotal(pid);
 
-// Клетка текущего хода: в строке — первый игрок с пустой полосой; «Шанс» ходит между игроками по очереди.
-function turnCell() {
-  const rows = entryRows();
-  const chance = rows.filter(r => r.kind === 'chance');
-  const chanceFilled = state.players.reduce((a, p) => a + chance.reduce((b, r) => {
-    for (let s = 0; s < N(); s++) if (cellOf(p.id, r.id, s)) b++;
-    return b;
-  }, 0), 0);
-  const playersInOrder = (chance.length && state.players.length)
-    ? state.players.map((p, i) => state.players[(i + chanceFilled) % state.players.length])
-    : state.players;
-
-  // Подряд идущие «шансы» — одна группа: она заполняется колонками (сверху вниз, затем следующая полоса)
-  const units = [];
-  rows.forEach(r => {
-    const last = units[units.length - 1];
-    if (r.kind === 'chance' && last && last.chance) last.rows.push(r);
-    else units.push({ chance: r.kind === 'chance', rows: [r] });
+// Чей сейчас ход: игрок, идущий после того, кто вносил последнюю запись.
+// Пока в партии нет ни одной записи — хода нет, писать может любой.
+function turnPlayer() {
+  const list = state.players;
+  if (!list.length) return null;
+  let last = null;
+  Object.keys(state.cells).forEach(k => {
+    const c = state.cells[k], t = c && c.t ? c.t : 0;
+    if (!last || t > last.t) last = { pid: k.split('|')[0], t: t };
   });
-  for (const u of units) {
-    const list = u.chance ? playersInOrder : state.players;
-    for (const p of list) {
-      const t = targetCell(p.id, u.rows.map(r => r.id));
-      if (t) return { pid: p.id, rid: t.rid, strip: t.strip };
+  if (!last) return null;
+  const i = list.findIndex(p => p.id === last.pid);
+  if (i < 0) return null;
+  return list[(i + 1) % list.length].id;
+}
+
+// Следующая клетка по порядку: обычно первая пустая полоса строки, для шансов — колонками (сверху вниз).
+function nextSlot(pid, rid) {
+  const r = roundById(rid);
+  if (r && r.kind === 'chance') {
+    const pair = entryRows().filter(x => x.kind === 'chance');
+    const order = stripOrder();
+    for (let i = 0; i < order.length; i++) {
+      for (let j = 0; j < pair.length; j++) {
+        if (!cellOf(pid, pair[j].id, order[i])) return { rid: pair[j].id, strip: order[i] };
+      }
     }
+    return { rid: rid, strip: -1 };
   }
-  return null;
+  return { rid: rid, strip: firstEmptyStrip(pid, rid) };
 }
 
 /* ---------------- таблица ---------------- */
@@ -365,7 +371,7 @@ function render() {
   const pr = calc();
   const t = $('#board');
   const strips = N();
-  const turn = turnCell();
+  const turnPid = turnPlayer();
   const rows = entryRows();
   const max = Math.max.apply(null, state.players.map(p => grand(p.id)).concat([-Infinity]));
   const perPlayer = strips + 1;
@@ -373,8 +379,8 @@ function render() {
   let h = '<thead><tr><th class="corner rowhead" rowspan="2">Поле</th>';
   state.players.forEach((p, pi) => {
     const closed = rows.filter(r => pr.row[p.id + '|' + r.id].closed).length;
-    h += '<th colspan="' + perPlayer + '" class="' + (turn && turn.pid === p.id ? 'turn ' : '') + (pi ? 'pstart' : '') + '">' +
-      '<span class="pname">' + esc(p.name) + '</span><span class="psub">всего ' + grand(p.id) +
+    h += '<th colspan="' + perPlayer + '" class="' + (turnPid === p.id ? 'turn ' : '') + (pi ? 'pstart' : '') + '">' +
+      '<span class="pname">' + esc(p.name) + (turnPid === p.id ? '<i class="turnbadge">ход</i>' : '') + '</span><span class="psub">всего ' + grand(p.id) +
       ' · строк закрыто ' + closed + '/' + rows.length + (pr.lost[p.id] ? ' · снято премий: ' + pr.lost[p.id] : '') + '</span></th>';
   });
   h += '</tr><tr class="strips">';
@@ -390,7 +396,7 @@ function render() {
     group = r.group;
     h += '<tr><th class="rowhead">' + esc(r.name) + rowHint(r, pr) + '</th>';
     state.players.forEach(p => {
-      for (let s = 0; s < strips; s++) h += cellHtml(p, r, s, pr, turn);
+      for (let s = 0; s < strips; s++) h += cellHtml(p, r, s, pr);
       h += premiumCell(p, r, pr);
     });
     h += '</tr>';
@@ -401,21 +407,23 @@ function render() {
   h += '<tr class="colprem"><th class="rowhead" title="Премия за первое закрытие колонки целиком: максимум в колонке">Премия колонки</th>';
   state.players.forEach((p, pi) => {
     for (let s = 0; s < strips; s++) h += colPremiumCell(p, s, pr);
-    h += '<td class="cell readonly prcell na' + '" title="итоги премий — в строке «Итог полос»">·</td>';
+    h += '<td class="cell readonly prcell na" title="итоги премий — в строке «Итог колонки»">·</td>';
   });
   h += '</tr>';
 
-  // итоги: по полосам, а в колонке премий — сумма самих премий
+  // итоги: по колонкам, а в колонке премий — только суммы премий по строкам
   h += sepRow(perPlayer, true);
-  h += '<tr class="total"><th class="rowhead" title="Очки каждой полосы; в клетке «пр.» — сумма премий">Итог полос</th>';
+  h += '<tr class="total"><th class="rowhead" title="Очки каждой колонки; в клетке «пр.» — сумма премий по строкам (премии колонок считаются в общей сумме)">Итог колонки</th>';
   state.players.forEach((p, pi) => {
     for (let s = 0; s < strips; s++) {
       const st = pr.strip[p.id + '|' + s];
       h += '<td class="cell readonly sum' + (pi && !s ? ' pstart' : '') + (st.penalty ? ' neg' : '') + '" title="очки ' + st.points +
         (st.penalty ? ', штраф ' + st.penalty : '') + '">' + (st.filled ? stripPoints(p.id, s) : '·') + '</td>';
     }
-    const v = pr.premia[p.id];
-    h += '<td class="cell readonly sum total-cell" title="' + premiumTip(p, pr) + '">' + (v > 0 ? v : '·') + '</td>';
+    const v = pr.rowPrems[p.id];
+    h += '<td class="cell readonly sum total-cell" title="премии по строкам' +
+      (pr.colPrems[p.id] > 0 ? '; премии колонок +' + pr.colPrems[p.id] + ' учтены в итоге партии' : '') + '">' +
+      (v > 0 ? v : '·') + '</td>';
   });
   h += '</tr>';
 
@@ -453,13 +461,12 @@ function sepRow(span, gold) {
   return '<tr class="sep' + (gold ? ' gold' : '') + '"><th class="rowhead"></th><td colspan="' + span * state.players.length + '"></td></tr>';
 }
 
-function cellHtml(p, r, s, pr, turn) {
+function cellHtml(p, r, s, pr) {
   const c = cellOf(p.id, r.id, s);
   const isX = c && c.x;
   const neg = c && !c.x && (Number(c.v) || 0) < 0;
-  const mine = turn && turn.pid === p.id && turn.rid === r.id && turn.strip === s;
   const cls = ['cell', s === 0 ? 'pstart' : '', c ? 'set' : 'empty', isX ? (r.kind === 'school' ? 'schoolx' : 'xmark') : '',
-    neg ? 'neg' : '', mine ? 'next' : ''].join(' ');
+    neg ? 'neg' : ''].join(' ');
   const txt = !c ? '·' : (isX ? 'X' : c.v);
   const label = esc(p.name) + ', ' + esc(r.name) + ', полоса ' + (s + 1) +
     (c ? (isX ? ', икс' : ', ' + c.v) : ', пусто');
@@ -525,29 +532,45 @@ function zeroSum(values) {
   const n = values.length;
   if (!n) return [];
   const mean = values.reduce((a, b) => a + b, 0) / n;
-  const out = values.map(v => Math.round(v - mean));
-  const rest = -out.reduce((a, b) => a + b, 0);       // что потеряли при округлении
-  if (rest) {
-    let idx = 0, best = -1;
-    out.forEach((v, i) => { if (Math.abs(v) > best) { best = Math.abs(v); idx = i; } });
-    out[idx] += rest;
-  }
+  const raw = values.map(v => v - mean);
+  const out = raw.map(v => Math.floor(v));
+  const rest = -out.reduce((a, b) => a + b, 0);          // целые единицы, которые надо раздать, чтобы сумма стала ноль
+  const frac = raw.map((v, i) => i).sort((a, b) => (raw[b] - Math.floor(raw[b])) - (raw[a] - Math.floor(raw[a])));
+  for (let i = 0; i < rest; i++) out[frac[i % n]]++;
   return out;
 }
 
 function diffCell(diff, total, span, extraCls) {
-  const txt = (diff > 0 ? '+' : diff < 0 ? '-' : '±') + (diff === 0 ? '' : Math.abs(diff));
+  const txt = diff === 0 ? '0' : (diff > 0 ? '+' : '-') + Math.abs(diff);
   const cls = 'cell readonly diff' + (diff > 0 ? ' up' : diff < 0 ? ' down' : '') + (extraCls || '');
   return '<td class="' + cls + '" colspan="' + span + '" title="очки ' + total + '">' + txt +
     '<span class="absg">всего ' + total + '</span></td>';
 }
 
 /* ---------------- ввод ---------------- */
+function notYourTurn(pid) {
+  const p = playerById(pid);
+  toast('Сейчас ход ' + (p ? p.name : 'другого игрока'), true);
+  speak('сейчас ход ' + (p ? p.name : 'другой игрок'));
+  log('отклонено: не его очередь (ходит ' + (p ? p.name : '?') + ')', 'err');
+}
+
 function setScore(pid, rid, strip, value, source, isX) {
+  if (!roundById(rid)) return false;
+  let k = key(pid, rid, strip);
+  let prev = state.cells[k];
+  let moved = false;
+  if (!prev) {
+    // пустую клетку заполняет только тот, чей ход, и только следующую по порядку
+    const tp = turnPlayer();
+    if (tp && tp !== pid) { notYourTurn(tp); return false; }
+    const t = nextSlot(pid, rid);
+    if (t.strip >= 0 && (t.rid !== rid || t.strip !== strip)) {
+      rid = t.rid; strip = t.strip; moved = true;
+      k = key(pid, rid, strip); prev = state.cells[k];
+    }
+  }
   const r = roundById(rid);
-  if (!r) return false;
-  const k = key(pid, rid, strip);
-  const prev = state.cells[k];
   if (prev && !!prev.x === !!isX && (!isX && Number(prev.v) === Number(value))) return true;
   snapshot();
   state.cells[k] = { v: isX ? 0 : Number(value) || 0, x: !!isX, t: state.seq++ };
@@ -555,7 +578,9 @@ function setScore(pid, rid, strip, value, source, isX) {
   const cell = $('#board td.cell[data-p="' + pid + '"][data-r="' + rid + '"][data-s="' + strip + '"]');
   if (cell) { cell.classList.add('flash'); setTimeout(() => cell.classList.remove('flash'), 800); }
   const p = playerById(pid);
-  log((source ? source + ': ' : '') + p.name + ', ' + r.name + ' (полоса ' + (strip + 1) + ') = ' + (isX ? 'X' : value), 'ok');
+  if (moved) toast('По порядку: ' + r.name + ', полоса ' + (strip + 1), true);
+  log((source ? source + ': ' : '') + p.name + ', ' + r.name + ' (полоса ' + (strip + 1) + ') = ' + (isX ? 'X' : value) +
+    (moved ? ' — по порядку' : ''), 'ok');
   speak(p.name + ', ' + speakRow(r) + ', ' + (isX ? 'икс' : RU.toWords(Number(value))));
   const w = calc().byRow[rid];
   if (w && w.pid === pid) speak('премия ' + w.value);
