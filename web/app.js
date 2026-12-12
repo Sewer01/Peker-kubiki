@@ -584,8 +584,22 @@ function buildDice(r) {
 
 function paintPad() { $('#padDisplay').textContent = (pad.txt === '' || pad.txt === '-') ? '0' : pad.txt; }
 function closePad() { $('#padOverlay').classList.add('hidden'); }
+
+// Убрать запись из клетки (на случай неверного ввода) — с возможностью отменить.
+function clearCell(pid, rid, strip) {
+  const k = key(pid, rid, strip);
+  if (!state.cells[k]) { toast('Ячейка и так пустая'); return false; }
+  snapshot();
+  delete state.cells[k];
+  save(); render();
+  log('ячейка очищена: ' + playerById(pid).name + ', ' + roundById(rid).name + ' (полоса ' + (strip + 1) + ')', 'ok');
+  speak('очищено');
+  return true;
+}
+
 function padKey(k) {
   if (k === 'cancel') return closePad();
+  if (k === 'clear') { const { p, r, s } = pad; closePad(); return clearCell(p, r, s); }
   if (k === 'toNumber') { $('#padSchool').classList.add('hidden'); $('#padPick').classList.add('hidden'); $('#padNumber').classList.remove('hidden'); paintPad(); return; }
   if (k === 'toPick') { const r = roundById(pad.r); $('#padNumber').classList.add('hidden'); $('#padPick').classList.remove('hidden'); buildPick(r); return; }
   if (k === 'toDice') { const r = roundById(pad.r); $('#padNumber').classList.add('hidden'); $('#padSchool').classList.remove('hidden'); buildDice(r); return; }
@@ -722,6 +736,14 @@ function answerToPending(text) {
   return { x: false, value: Math.max(-9999, Math.min(999999, num.value)) };
 }
 
+// Очки, которых нет в списке строки: не записываем, подсказываем допустимые.
+function rejectValue(row, value) {
+  const list = Command.pickList(row) || [];
+  toast('В «' + row.name + '» столько нет. Есть: ' + list.join(', '), true);
+  speak('столько очков нет, есть ' + list.join(', '));
+  log('отклонено: ' + row.name + ' = ' + value + ' (таких очков нет)', 'err');
+}
+
 function applyCommand(text) {
   const c = Command.parse(state, text);
   if (c && c.kind !== 'askPoints') pendingAsk = null;
@@ -729,9 +751,14 @@ function applyCommand(text) {
     const a = (pendingAsk && Date.now() - pendingAsk.t < 30000) ? answerToPending(text) : null;
     if (a) {
       const q = pendingAsk, strip = firstEmptyStrip(q.pid, q.rid);
+      if (strip < 0) {
+        pendingAsk = null;
+        toast('У ' + playerById(q.pid).name + ' строка «' + roundById(q.rid).name + '» заполнена', true);
+        return;
+      }
+      if (!Command.valueAllowed(state, q.rid, a.value, a.x)) { rejectValue(roundById(q.rid), a.value); return; }
       pendingAsk = null;
-      if (strip >= 0) { setScore(q.pid, q.rid, strip, a.value, 'голос', a.x); return; }
-      toast('У ' + playerById(q.pid).name + ' строка «' + roundById(q.rid).name + '» заполнена', true);
+      setScore(q.pid, q.rid, strip, a.value, 'голос', a.x);
       return;
     }
   }
@@ -748,6 +775,7 @@ function applyCommand(text) {
       if (!rid) { toast('У ' + playerById(c.pid).name + ' все поля заполнены', true); speak('все поля заполнены'); break; }
       const strip = firstEmptyStrip(c.pid, rid);
       if (strip < 0) { toast('Строка «' + roundById(rid).name + '» у ' + playerById(c.pid).name + ' заполнена — правь кликом', true); speak('строка заполнена'); break; }
+      if (!Command.valueAllowed(state, rid, c.value, c.x)) { rejectValue(roundById(rid), c.value); break; }
       setScore(c.pid, rid, strip, c.value, 'голос', c.x);
       break;
     }
@@ -934,6 +962,7 @@ function bind() {
     else if (e.key === 'Enter') padKey('ok');
     else if (e.key === '-') padKey('neg');
     else if (e.key === 'x' || e.key === 'ч') padKey('x');
+    else if (e.key === 'Delete') padKey('clear');
     else if (e.key === 'Escape') closePad();
   });
 }

@@ -155,5 +155,29 @@ const Command = (() => {
     return null;
   }
 
-  return { parse, grammarWords, roundPhrases, spokenNames, EXTRA, X_WORDS };
+  // Список допустимых очков строки (те же значения, что на экране ручного выбора).
+  function pickList(r) {
+    if (!r || !r.pick) return null;
+    const p = r.pick;
+    if (p.rows) return p.rows.reduce((a, row) => a.concat(row), []);
+    if (p.list) return p.list.slice();
+    if (p.from != null) {
+      const out = [];
+      for (let v = Number(p.from); v <= Number(p.to); v += Number(p.step) || 5) out.push(v);
+      return out;
+    }
+    return null;
+  }
+
+  // Голосом можно называть только допустимые очки: школа считает сама, X всегда можно.
+  function valueAllowed(state, rid, value, isX) {
+    if (isX) return true;
+    const r = (state.rounds || []).find(x => x.id === rid);
+    if (!r || r.kind === 'school') return true;
+    const list = pickList(r);
+    if (!list || !list.length) return true;
+    return list.indexOf(Number(value)) >= 0;
+  }
+
+  return { parse, grammarWords, roundPhrases, spokenNames, pickList, valueAllowed, EXTRA, X_WORDS };
 })();

@@ -23,16 +23,16 @@ const ROWS = [
   { id:'n4', name:'4', alias:['четыре','четвёртый','четвёрки','четверки','четвёрка'], kind:'school', num:4 },
   { id:'n5', name:'5', alias:['пять','пятый','пятёрки','пятьерки','пятёрка'], kind:'school', num:5 },
   { id:'n6', name:'6', alias:['шесть','шестой','шестёрки','шестерки','шестёрка'], kind:'school', num:6 },
-  { id:'para', name:'Пара', alias:['одна пара'], kind:'line' },
-  { id:'trip', name:'Тройка', alias:['три одинаковых'], kind:'line' },
-  { id:'kare', name:'Каре', alias:['четыре одинаковых'], kind:'line' },
-  { id:'twopair', name:'Две пары', alias:[], kind:'line' },
-  { id:'full', name:'Фул', alias:['три плюс два','фулл','фулл хаус','три и два'], kind:'line' },
-  { id:'small', name:'Малый стрит', alias:['малый','маленький стрит'], kind:'line' },
-  { id:'big', name:'Большой стрит', alias:['большой'], kind:'line' },
-  { id:'chance1', name:'Шанс 1', alias:['шанс','шанс один'], kind:'chance' },
-  { id:'chance2', name:'Шанс 2', alias:['шанс','шанс два'], kind:'chance' },
-  { id:'poker', name:'Покер', alias:[], kind:'line' },
+  { id:'para', name:'Пара', alias:['одна пара'], kind:'line', pick:{ from:5, to:25, step:5 } },
+  { id:'trip', name:'Тройка', alias:['три одинаковых'], kind:'line', pick:{ from:5, to:35, step:5 } },
+  { id:'kare', name:'Каре', alias:['четыре одинаковых'], kind:'line', pick:{ from:5, to:50, step:5 } },
+  { id:'twopair', name:'Две пары', alias:[], kind:'line', pick:{ from:5, to:50, step:5 } },
+  { id:'full', name:'Фул', alias:['три плюс два','фулл','фулл хаус','три и два'], kind:'line', pick:{ from:5, to:60, step:5 } },
+  { id:'small', name:'Малый стрит', alias:['малый','маленький стрит'], kind:'line', pick:{ list:[15,30] } },
+  { id:'big', name:'Большой стрит', alias:['большой'], kind:'line', pick:{ list:[20,40] } },
+  { id:'chance1', name:'Шанс 1', alias:['шанс','шанс один'], kind:'chance', pick:{ from:5, to:30, step:5 } },
+  { id:'chance2', name:'Шанс 2', alias:['шанс','шанс два'], kind:'chance', pick:{ from:5, to:30, step:5 } },
+  { id:'poker', name:'Покер', alias:[], kind:'line', pick:{ rows:[[55,60,65,70,75,80],[110,120,130,140,150,160]] } },
   { id:'premia', name:'Премия', alias:[], kind:'total' }
 ];
 const state = {
@@ -111,6 +111,21 @@ const state2 = { players: [{ id:'p1', name:'Игрок 1' }, { id:'p2', name:'И
     if (!ok) bad++;
     row('число: ' + w, String(want), String(got), ok);
   });
+// Голосом можно называть только те очки, что предлагаются для ручного ввода
+[['para', 20, true], ['para', 22, false], ['small', 30, true], ['small', 25, false],
+ ['poker', 130, true], ['poker', 100, false], ['n4', -8, true], ['twopair', 45, true],
+ ['chance1', 35, false], ['big', 40, true]]
+  .forEach(([rid, val, want]) => {
+    const got = Command.valueAllowed(state, rid, val, false);
+    const ok = got === want;
+    if (!ok) bad++;
+    row('голосом можно ' + rid + ' = ' + val, want ? 'да' : 'нет', got ? 'да' : 'нет', ok);
+  });
+(() => {
+  const ok = Command.valueAllowed(state, 'para', 0, true) === true;
+  if (!ok) bad++;
+  row('X разрешён в любой строке', 'да', ok ? 'да' : 'нет', ok);
+})();
 [['-8', 'минус восемь'], ['0', 'ноль'], ['25', 'двадцать пять']].forEach(([n, want]) => {
   const got = RU.toWords(+n);
   const ok = got === want;

@@ -70,7 +70,10 @@
     <div id="padSchool" class="dicepad hidden">
       <div class="dicetext" id="padDiceHint">сколько кубиков выпало</div>
       <div class="dicekeys" id="diceKeys"></div>
-      <button class="switch" data-k="toNumber">ввести очки вручную</button>
+      <div class="switchrow">
+        <button class="switch" data-k="toNumber">ввести очки вручную</button>
+        <button class="switch warn" data-k="clear">очистить ячейку</button>
+      </div>
     </div>
 
     <!-- готовые значения поля -->
@@ -79,7 +82,10 @@
       <div id="padPickGrid" class="pickgrid"></div>
       <div class="pickfoot">
         <button class="switch" data-k="x">X — прокол (0 очков, без премии)</button>
-        <button class="switch" data-k="toNumber">своё число</button>
+        <div class="switchrow">
+          <button class="switch" data-k="toNumber">своё число</button>
+          <button class="switch warn" data-k="clear">очистить ячейку</button>
+        </div>
       </div>
     </div>
 
@@ -95,7 +101,10 @@
         <button data-k="x" class="wide fn">X — прокол (0 очков, без премии)</button>
         <button data-k="ok" class="ok wide">Записать</button>
       </div>
-      <button class="switch hidden" id="padSchoolLink" data-k="toDice">ввести число кубиков</button>
+      <div class="switchrow">
+        <button class="switch hidden" id="padSchoolLink" data-k="toDice">ввести число кубиков</button>
+        <button class="switch warn" data-k="clear">очистить ячейку</button>
+      </div>
     </div>
 
     <button class="close" data-k="cancel">✕ отмена</button>

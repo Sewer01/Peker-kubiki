@@ -201,6 +201,10 @@ button.danger{background:#3a1f22;border-color:#6b3236;color:#ffc9c9;margin-top:a
   border:1px solid var(--line);border-radius:10px}
 .pickrow button:hover{background:#274436;border-color:var(--acc)}
 .pickfoot{display:flex;flex-direction:column;gap:8px}
+.switchrow{display:flex;gap:8px;margin-top:8px}
+.switchrow>.switch{flex:1;margin-top:0}
+.switch.warn{color:#ffb26b;border-color:#5d3b2c}
+.switch.warn:hover{background:#2b1d16;border-color:#8a5539}
 
 /* индикатор уровня микрофона */
 .meter{height:10px;background:#12211a;border:1px solid var(--line);border-radius:6px;overflow:hidden;margin:8px 0}
