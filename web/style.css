@@ -219,7 +219,8 @@ button.danger{background:#3a1f22;border-color:#6b3236;color:#ffc9c9;margin-top:a
   main{flex-direction:column;overflow:visible}
   .board-wrap{overflow:visible;padding:10px}
   aside.panel{width:100%;height:auto;max-height:none;overflow:visible;border-left:0;border-top:1px solid var(--line)}
-  header{padding:8px 10px;flex-wrap:wrap}
+  header{padding:4px 8px;flex-wrap:wrap}
+  .brand small{font-size:11px}
   .brand .dice{font-size:26px}
   .brand b{font-size:16px}
   .board td.cell{height:44px;min-width:42px;font-size:15px}
@@ -235,4 +236,24 @@ button.danger{background:#3a1f22;border-color:#6b3236;color:#ffc9c9;margin-top:a
   .board th.rowhead{width:88px;font-size:12px}
   .badge.warn{display:none}
   .hint{font-size:13px}
+}
+/* Планшет: вся таблица — от имён игроков до «Покера» и итогов — на одном экране */
+@media (max-width:1024px){
+  .board td.cell{height:23px;min-width:0;font-size:13px}
+  .board th.rowhead{width:150px;padding:1px 6px;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .board th.rowhead i.rowbonus{display:none}
+  .board thead th{padding:2px 3px;font-size:14px}
+  .board thead th .pname{font-size:14px}
+  .board thead th .psub{display:none}
+  .board tr.strips th{height:12px;font-size:9px}
+  .board td.prcell{font-size:11px}
+  .board td.prcell.wait{font-size:10px}
+  .board tr.total td,.board tr.total th{height:23px;font-size:13px}
+  .board tr.grand td,.board tr.grand th{height:26px;font-size:14px}
+  .board tr.premia th,.board tr.premia td{font-size:14px}
+  .board td.diff{font-size:15px}
+  .board td.diff .absg{font-size:9px}
+  .board tr.sep th,.board tr.sep td{height:4px}
+  .hint{font-size:12px;margin:8px 2px 16px}
+  .board-wrap{padding:8px}
 }

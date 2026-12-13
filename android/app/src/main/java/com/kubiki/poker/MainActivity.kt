@@ -46,9 +46,18 @@ class MainActivity : Activity() {
         }
 
         tts = TextToSpeech(this) { status ->
-            if (status == TextToSpeech.SUCCESS) tts?.language = Locale("ru", "RU")
+            val ok = status == TextToSpeech.SUCCESS
+            val ru: Int = if (ok) (tts?.isLanguageAvailable(Locale("ru", "RU")) ?: -99) else -99
+            Log.i(TAG, "ТТС: движок " + if (ok) { "есть" } else { "НЕ ДОСТУПЕН (код " + status + ")" } +
+                "; русский язык: " + when (ru) {
+                    TextToSpeech.LANG_AVAILABLE, TextToSpeech.LANG_COUNTRY_AVAILABLE -> "поддерживается"
+                    TextToSpeech.LANG_MISSING_DATA -> "не хватает данных голоса"
+                    TextToSpeech.LANG_NOT_SUPPORTED -> "не поддерживается"
+                    else -> "не определён (" + ru + ")"
+                })
+            if (ru >= 0) tts?.language = Locale("ru", "RU")
+            js("window.AndroidVoice && window.AndroidVoice.onTts(" + (if (ru >= 0) "true" else "false") + ")")
         }
-
         askMic()
 
         Thread {
