@@ -23,6 +23,8 @@ class MainActivity : Activity() {
     private lateinit var web: WebView
     private var tts: TextToSpeech? = null
     private var voice: VoiceBridge? = null
+    private var clips: ClipVoice? = null
+    @Volatile private var ttsRu = false
     @Volatile private var modelReady = false
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -55,8 +57,8 @@ class MainActivity : Activity() {
                     TextToSpeech.LANG_NOT_SUPPORTED -> "не поддерживается"
                     else -> "не определён (" + ru + ")"
                 })
-            if (ru >= 0) tts?.language = Locale("ru", "RU")
-            js("window.AndroidVoice && window.AndroidVoice.onTts(" + (if (ru >= 0) "true" else "false") + ")")
+            if (ru >= 0) { ttsRu = true; tts?.language = Locale("ru", "RU") } else { clips = ClipVoice(this@MainActivity) }
+            js("window.AndroidVoice && window.AndroidVoice.onTts(" + (if (ru >= 0 || clips?.ready() == true) "true" else "false") + ")")
         }
         askMic()
 
@@ -100,7 +102,7 @@ class MainActivity : Activity() {
         fun stopVoice() { runOnUiThread { voice?.stop() } }
 
         @JavascriptInterface
-        fun talk(text: String) { runOnUiThread { tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "game") } }
+        fun talk(text: String) { runOnUiThread { if (ttsRu) tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "game") else clips?.speak(text) } }
 
         @JavascriptInterface
         fun hasVoice(): Boolean = modelReady

@@ -646,12 +646,12 @@ function setScore(pid, rid, strip, value, source, isX) {
     (moved ? ' — по порядку' : ''), 'ok');
   const pr = calc();
   const won = [];
-  if (pr.byRow[rid] && pr.byRow[rid].pid === pid) won.push('премия строки ' + pr.byRow[rid].value);
-  if (pr.byCol[strip] && pr.byCol[strip].pid === pid) won.push('премия колонки ' + pr.byCol[strip].value);
+  if (pr.byRow[rid] && pr.byRow[rid].pid === pid) won.push('премия строки ' + words(pr.byRow[rid].value));
+  if (pr.byCol[strip] && pr.byCol[strip].pid === pid) won.push('премия колонки ' + words(pr.byCol[strip].value));
   const bonusAllX = (pr.strip[pid + '|' + strip] || {}).bonusAllX || 0;
-  if (bonusAllX) won.push('сверхпремия ' + bonusAllX);
+  if (bonusAllX) won.push('сверхпремия ' + words(bonusAllX));
   const penaltyNow = (pr.strip[pid + '|' + strip] || {}).penalty || 0;
-  if (penaltyNow && penaltyNow !== penaltyBefore) won.push('штраф ' + Math.abs(penaltyNow));
+  if (penaltyNow && penaltyNow !== penaltyBefore) won.push('штраф ' + words(Math.abs(penaltyNow)));
   speak(p.name + ', ' + speakRow(r) + ', ' + speakValue(r, isX, value) +
     (won.length ? '. ' + won.join(', ') : ''));
   pauseVoice(1700);                       // следующий игрок говорит после паузы
@@ -660,7 +660,7 @@ function setScore(pid, rid, strip, value, source, isX) {
 }
 
 // Школу называем по-игровому: не «пять», а «пятёрки»; вместо «икс» — «свои».
-const SCHOOL_SAY = { 1: 'единицы', 2: 'двойки', 3: 'тройки', 4: 'четвёрки', 5: 'пятёрки', 6: 'шестёрки' };
+// Числа в озвучке всегда словами: так понимают и системный движок, и встроенные фрагменты.\nfunction words(n) { return RU.toWords(Number(n) || 0); }\n\nconst SCHOOL_SAY = { 1: 'единицы', 2: 'двойки', 3: 'тройки', 4: 'четвёрки', 5: 'пятёрки', 6: 'шестёрки' };
 
 function speakRow(r) {
   const n = Number(String(r.name).trim());
@@ -998,13 +998,15 @@ function applyCommand(text) {
 
 function announceTotals() {
   const list = state.players.map(p => p.name + ' — ' + grand(p.id)).join(', ');
-  log('итоги: ' + list, 'ok'); speak('Итоги. ' + list); toast('Итоги: ' + list);
+  const say = state.players.map(p => p.name + ' — ' + words(grand(p.id))).join(', ');
+  log('итоги: ' + list, 'ok'); speak('Итоги. ' + say); toast('Итоги: ' + list);
 }
 
 function announcePremium() {
   const pr = calc();
   const list = state.players.map(p => p.name + ' — ' + (pr.premia[p.id] > 0 ? pr.premia[p.id] : 'нет')).join(', ');
-  log('премии: ' + list, 'ok'); speak('Премии. ' + list); toast('Премии: ' + list);
+  const say = state.players.map(p => p.name + ' — ' + (pr.premia[p.id] > 0 ? words(pr.premia[p.id]) : 'нет')).join(', ');
+  log('премии: ' + list, 'ok'); speak('Премии. ' + say); toast('Премии: ' + list);
 }
 
 function newParty(source) {
@@ -1016,7 +1018,7 @@ function newParty(source) {
   state.party++;
   save(); render();
   log('партия закрыта, общий счёт обновлён', 'ok');
-  speak('Партия ' + (state.party - 1) + ' закрыта');
+  speak('Партия ' + words(state.party - 1) + ' закрыта');
   toast('Партия закрыта. Общий счёт: ' + state.players.map(p => p.name + ' — ' + state.bank[p.id]).join(', '));
 }
 

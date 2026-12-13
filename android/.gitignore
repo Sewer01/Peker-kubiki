@@ -3,4 +3,4 @@ build/
 local.properties
 app/build/
 .idea/
-*.iml
+*.imlapp/src/main/assets/voice/

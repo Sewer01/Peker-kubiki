@@ -15,6 +15,14 @@ const Voice = (() => {
   let onlineBrokenUntil = 0;
   let cb = { text: () => {}, partial: () => {}, state: () => {}, level: () => {} };
 
+  // В приложении на Android речевой движок может не знать русский: сообщаем сразу,
+  // иначе человеку кажется, что озвучка просто сломалась.
+  let ttsNote = '';
+  if (window.AndroidBridge && window.AndroidBridge.talk) {
+    window.AndroidVoice = Object.assign(window.AndroidVoice || {}, {
+      onTts: (ok) => { ttsNote = ok ? '' : 'нет русского голоса для озвучки'; cb.state({ listening, engine, mode, note: note || ttsNote, hasSR, hasServer, deviceId }); }
+    });
+  }
   let sr = null, srRestart = null;
   let ws = null, wsRetry = null, actx = null, mic = null, node = null, srcNode = null, analyser = null;
   let meterTimer = null, testWs = null, realCb = null;
@@ -140,14 +148,14 @@ const Voice = (() => {
   // ---------- офлайн (Vosk) ----------
   // ---------- офлайн прямо в приложении на Android (Vosk внутри APK) ----------
   function startApk(why) {
-    window.AndroidVoice = {
+    window.AndroidVoice = Object.assign(window.AndroidVoice || {}, {
       onModel: (ok) => setState(ok ? (why || 'слушаю') : 'в приложении не нашлось модели распознавания'),
       onState: (on) => { if (on) setState('слушаю'); },
       onNote: (m) => setState(m || ''),
       onPartial: (t) => { if (t) cb.partial(t); },
       onText: (t) => { const s = (t || '').trim(); if (s) cb.text(s); },
       onError: (m) => setState(m || 'микрофон недоступен')
-    };
+    });
     try {
       window.AndroidBridge.startVoice(JSON.stringify(normalizeWords(grammar)));
       setState(why || 'слушаю (офлайн, в приложении)');

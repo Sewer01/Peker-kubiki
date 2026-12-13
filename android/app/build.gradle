@@ -31,7 +31,7 @@ android {
     kotlinOptions { jvmTarget = '17' }
 
     // модель Vosk не сжимаем: иначе сборка и первый запуск заметно тормозят
-    androidResources { noCompress += ['mdl', 'fst', 'int', 'conf', 'pdf', 'csv', 'txt'] }
+    androidResources { noCompress += ['mdl', 'fst', 'int', 'conf', 'pdf', 'csv', 'txt', 'wav'] }
 }
 
 dependencies {
