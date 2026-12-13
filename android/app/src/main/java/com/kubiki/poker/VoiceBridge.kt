@@ -30,6 +30,8 @@ class VoiceBridge(private val activity: MainActivity) {
     private val ui = Handler(Looper.getMainLooper())
     @Volatile private var paused = false
     @Volatile private var running = false
+    @Volatile private var resumeAt = 0L            // до этого времени ещё звучит голос программы
+    @Volatile private var droppedPartial = false
     private var worker: Thread? = null
 
     companion object {
@@ -37,11 +39,14 @@ class VoiceBridge(private val activity: MainActivity) {
         private const val TAG = "PokerKubiki"
         private val SOURCES = intArrayOf(
             MediaRecorder.AudioSource.VOICE_RECOGNITION,     // обычно лучший вариант для распознавания
+            MediaRecorder.AudioSource.UNPROCESSED,           // сырой поток: без автоматической громкости
+            MediaRecorder.AudioSource.CAMCORDER,
             MediaRecorder.AudioSource.MIC,
             MediaRecorder.AudioSource.DEFAULT
         )
         private val RATES = intArrayOf(16000, 44100, 48000)
         private const val TARGET = 16000
+        private const val MIN_CONF = 0.35                    // ниже этой уверенности фразу не принимаем
 
         /** Достает модель из assets в память приложения — один раз при первом запуске. */
         fun modelDir(ctx: Context): File? {
@@ -102,7 +107,16 @@ class VoiceBridge(private val activity: MainActivity) {
     }
 
     /** На время озвучки перестаём слушать: иначе программа слышит саму себя и несёт лишнее. */
-    fun setPaused(paused: Boolean) { this.paused = paused }
+    fun setPaused(paused: Boolean) {
+        this.paused = paused
+        if (!paused) {
+            // Паузу снимают по таймеру, а голос программы может ещё звучать: даём
+            // полсекунды на договорить и сбрасываем распознаватель, чтобы обрывок
+            // собственной фразы не превратился в команду.
+            resumeAt = System.currentTimeMillis() + 700
+            droppedPartial = true
+        }
+    }
 
     fun stop() { stopQuiet(); send("onState", "false") }
 
@@ -132,16 +146,22 @@ class VoiceBridge(private val activity: MainActivity) {
                 val buf = ShortArray(bufBytes / 2)
                 try { ar.startRecording() } catch (e: Exception) { try { ar.release() } catch (e2: Exception) { }; continue }
 
-                // Полсекунды смотрим, есть ли в потоке хоть какой-то звук
-                var peak = 0; var ms = 0
+                // Полсекунды смотрим, есть ли в потоке живой сигнал и не режет ли он на краях
+                var peak = 0; var ms = 0; var clipped = 0
                 while (running && ms < 700) {
                     val n = ar.read(buf, 0, buf.size)
                     if (n <= 0) break
-                    for (i in 0 until n) { val a = abs(buf[i].toInt()); if (a > peak) peak = a }
+                    for (i in 0 until n) {
+                        val v = abs(buf[i].toInt())
+                        if (v > peak) peak = v
+                        if (v >= 32700) clipped++
+                    }
                     ms += n * 1000 / rate
                 }
-                Log.i(TAG, "микрофон: источник=" + src + " частота=" + rate + " пик=" + peak)
-                if (peak < 120) {                       // тишина или мусор — пробуем следующий режим
+                val clipRatio = if (ms > 0) clipped.toDouble() / (ms * rate / 1000.0) else 0.0
+                Log.i(TAG, "микрофон: источник=" + src + " частота=" + rate + " пик=" + peak +
+                    " клиппинг=" + Math.round(clipRatio * 1000) / 10.0 + "%")
+                if (peak < 120 || clipRatio > 0.03) {          // тишина или резаный звук — пробуем следующий режим
                     try { ar.stop() } catch (e: Exception) { }
                     try { ar.release() } catch (e: Exception) { }
                     continue
@@ -169,6 +189,14 @@ class VoiceBridge(private val activity: MainActivity) {
             val n = ar.read(buf, 0, buf.size)
             if (n <= 0) { if (!running) break else continue }
             if (paused) continue
+            if (System.currentTimeMillis() < resumeAt) {         // программа ещё договаривает
+                if (droppedPartial) {
+                    droppedPartial = false
+                    lastPartial = ""
+                    try { rec.reset() } catch (e: Exception) { }
+                }
+                continue
+            }
             val pcm = if (rate == TARGET) buf.copyOfRange(0, n) else downsample(buf, n, rate)
             for (i in pcm.indices) { val a = abs(pcm[i].toInt()); if (a > peak) peak = a }
             rec.acceptWaveForm(pcm, pcm.size)
@@ -187,8 +215,13 @@ class VoiceBridge(private val activity: MainActivity) {
             // Тишина после фразы — забираем итог; длинная тишина без фразы — сбрасываем
             if (now - lastVoice > 700) {
                 if (lastPartial.isNotEmpty()) {
-                    val text = resultOf(rec)
-                    if (text.isNotEmpty()) send("onText", JSONObject.quote(text))
+                    val raw = rawResult(rec)
+                    val text = words(raw)
+                    val conf = confidence(raw)
+                    if (text.isNotEmpty()) {
+                        if (conf >= MIN_CONF) send("onText", JSONObject.quote(text))
+                        else Log.i(TAG, "фраза отброшена, уверенность " + conf + ": " + text)
+                    }
                     lastPartial = ""
                 } else if (now - lastVoice > 3000) {
                     try { rec.reset() } catch (e: Exception) { }
@@ -216,7 +249,10 @@ class VoiceBridge(private val activity: MainActivity) {
 
     private fun partialOf(rec: Recognizer): String = try { words(rec.partialResult) } catch (e: Exception) { "" }
 
-    private fun resultOf(rec: Recognizer): String = try { words(rec.result) } catch (e: Exception) { "" }
+    private fun rawResult(rec: Recognizer): String = try { rec.result } catch (e: Exception) { "" }
+
+    /** Уверенность распознавания: у выдуманных шумом слов она обычно низкая. */
+    private fun confidence(json: String): Double = try { JSONObject(json).optDouble("conf", 1.0) } catch (e: Exception) { 1.0 }
 
     /** Vosk отдаёт JSON: итог фразы — в поле result (список слов), недоговорённое — в partial. */
     private fun words(json: String): String {

@@ -230,7 +230,7 @@ class MainActivity : Activity() {
                 voice?.setPaused(true)
                 if (ttsRu) {
                     tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "game")
-                    ui.postDelayed({ voice?.setPaused(false) }, 800L + text.length * 65L)
+                    ui.postDelayed({ voice?.setPaused(false) }, 1200L + text.length * 95L)
                 } else {
                     clips?.stop()
                     val ms = clips?.speak(text) ?: 0L
