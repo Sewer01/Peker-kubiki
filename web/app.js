@@ -4,7 +4,7 @@ const $$ = (s) => Array.from(document.querySelectorAll(s));
 const key = (p, r, s) => p + '|' + r + '|' + s;
 
 // kind: 'school' — ряды 1–6 (очки = (кубиков − 3) × номер, 3 кубика = Х),
-//       'line' — комбинации, 'chance' — «Шанс» (он один).
+//       'line' — комбинации, 'chance' — два ряда «Шанс», заполняются с одной комбинации.
 // pick — готовые значения для быстрого выбора (шаг 5), rows — две строки кнопок.
 const DEFAULT_ROWS = [
   { id: 'n1', name: '1', alias: ['один', 'первый', 'единицы', 'единички', 'единка'], kind: 'school', num: 1, group: 0 },
@@ -20,7 +20,8 @@ const DEFAULT_ROWS = [
   { id: 'full', name: 'Фул', alias: ['три плюс два', 'два плюс три', 'три и два', 'два и три', 'три два', 'два три', 'фулл', 'фулл хаус'], kind: 'line', group: 2, pick: { from: 5, to: 60, step: 5 } },
   { id: 'small', name: 'Малый стрит', alias: ['малый', 'маленький стрит', 'малыш'], kind: 'line', group: 3, pick: { list: [15, 30] } },
   { id: 'big', name: 'Большой стрит', alias: ['большой'], kind: 'line', group: 3, pick: { list: [20, 40] } },
-  { id: 'chance', name: 'Шанс', alias: ['шанс', 'сумма'], kind: 'chance', group: 4, pick: { from: 5, to: 30, step: 5 } },
+  { id: 'chance1', name: 'Шанс', alias: ['шанс', 'шанс один', 'сумма'], kind: 'chance', group: 4, pick: { from: 5, to: 30, step: 5 } },
+  { id: 'chance2', name: 'Шанс', alias: ['шанс', 'шанс два', 'сумма'], kind: 'chance', group: 4, pick: { from: 5, to: 30, step: 5 } },
   { id: 'poker', name: 'Покер', alias: [], kind: 'line', group: 5, pick: { rows: [[55, 60, 65, 70, 75, 80], [110, 120, 130, 140, 150, 160]] } }
 ];
 
@@ -53,7 +54,7 @@ let undoStack = [];
 let serverOk = false;
 let voskReady = false;
 let stateRebuilt = false;
-let chanceMerged = false;
+let chanceRestored = false;
 let calcCache = null;
 
 /* ---------------- хранение ---------------- */
@@ -104,15 +105,19 @@ function sanitize(s) {
       def.alias.forEach(a => { if (r.alias.indexOf(a) < 0) r.alias.push(a); });  // новые слова подтягиваются в старую партию
     }
   });
-  // «Шанс» теперь один: старый chance1 становится «chance», второй убираем вместе
-  // с его записями — остальная партия остаётся на месте.
-  s.rounds.forEach(r => { if (r.id === 'chance1') r.id = 'chance'; });
-  const extraChance = s.rounds.filter(r => r.kind === 'chance' && r.id !== 'chance');
-  if (extraChance.length) {
-    chanceMerged = true;
-    const drop = extraChance.map(r => r.id);
-    s.rounds = s.rounds.filter(r => drop.indexOf(r.id) < 0);
-    if (s.cells) drop.forEach(rid => Object.keys(s.cells).forEach(k => { if (k.indexOf('|' + rid + '|') >= 0) delete s.cells[k]; }));
+  // строк «Шанс» снова две: если сохранение успели свести к одной — возвращаем вторую
+  const chanceRows = s.rounds.filter(r => r.kind === 'chance');
+  if (chanceRows.length === 1) {
+    const only = chanceRows[0];
+    only.id = 'chance1'; only.name = 'Шанс';
+    if (s.cells) Object.keys(s.cells).forEach(k => {
+      const p = k.split('|');
+      if (p[1] === 'chance' || p[1] === 'chance2') { p[1] = 'chance1'; s.cells[p.join('|')] = s.cells[k]; delete s.cells[k]; }
+    });
+    if (s.lastInput && (s.lastInput.rid === 'chance' || s.lastInput.rid === 'chance2')) s.lastInput.rid = 'chance1';
+    const def = DEFAULT_ROWS.find(r => r.id === 'chance2');
+    if (def) s.rounds.splice(s.rounds.indexOf(only) + 1, 0, Object.assign({}, def, { alias: def.alias.slice() }));
+    chanceRestored = true;
   }
   s.bank = s.bank || {};
   s.lastInput = (s.lastInput && s.lastInput.pid) ? s.lastInput : null;
@@ -1267,7 +1272,7 @@ function diceAskWho(cb) {
 
 function diceWrite(d) {
   const put = (pid) => {
-    const slot = nextSlot(pid, d.rid);
+    const slot = nextSlot(pid, d.rid === 'chance' ? 'chance1' : d.rid);
     if (!slot) { toast('В этой строке всё заполнено', true); speak('в этой строке всё заполнено'); diceSync(); return; }
     const r = roundById(slot.rid);
     const isX = !!d.isX;
@@ -1319,7 +1324,7 @@ async function boot() {
   paintEngine(Voice.info());
   if (serverOk) setInterval(() => fetch('/api/ping').catch(() => { }), 4000);
   if (!serverOk) toast('Программа запущена не через свой файл: офлайн-голос и сохранение в файл недоступны', true);
-  else if (chanceMerged) toast('Строка «Шанс» теперь одна — записи второй убраны, остальное на месте');
+  else if (chanceRestored) toast('Строк «Шанс» снова две — вторая пустая, заполни её заново');
   else if (stateRebuilt) toast('Сетка изменилась: теперь по 6 полос на строку — старая партия очищена, имена игроков остались');
   if (window.speechSynthesis) speechSynthesis.getVoices();
 }

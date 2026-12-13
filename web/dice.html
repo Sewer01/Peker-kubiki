@@ -8,15 +8,17 @@
   * { box-sizing:border-box; }
   html, body { height:100%; margin:0; }
   body { background:var(--bg); color:var(--ink); font:14px/1.4 "Segoe UI",system-ui,sans-serif; overflow:hidden; }
-  /* стол: кубики не покидают его пределы и не укатываются под панель */
   #felt { position:absolute; left:14px; top:14px; bottom:14px; border:2px solid #3a5d4d; border-radius:16px;
           background:radial-gradient(circle at 35% 25%, #1d3329, #0d1c16 78%); perspective:1200px; overflow:hidden; }
   .cube { position:absolute; width:92px; height:92px; left:0; top:0; transform-style:preserve-3d; cursor:pointer;
           transition:opacity .22s; }
   .cube.hide { opacity:0; pointer-events:none; }
+  /* в покое кубик — плоская верхняя грань, без намёка на объём */
+  .cube.flat { transform-style:flat; }
   .f { position:absolute; width:92px; height:92px; border-radius:14px; background:#f7f4ec; border:2px solid #cbc5b2;
        padding:11px; display:grid; grid-template-columns:repeat(3,1fr); grid-template-rows:repeat(3,1fr); gap:4px;
        backface-visibility:hidden; box-shadow:inset 0 -6px 12px rgba(0,0,0,.10); }
+  .cube.flat .f { box-shadow:none; }
   .cube.joker .f { border-color:var(--red); border-width:3px; }
   .cube.pick .f { background:#ffd94a; border-color:#c99a12; }
   .cube.pick .pip { background:#4a3406; }
@@ -76,7 +78,7 @@ const FACE_TF = {
   2:'rotateX(90deg) translateZ(' + H + 'px)', 5:'rotateX(-90deg) translateZ(' + H + 'px)'
 };
 
-/* ---------- поворот кубика матрицей: он катится, а не крутится на месте ---------- */
+/* ---------- поворот матрицей: кубик катится, а не крутится на месте ---------- */
 const mm = (A, B) => { const C = new Array(9).fill(0); for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) { let s = 0; for (let k = 0; k < 3; k++) s += A[r * 3 + k] * B[k * 3 + c]; C[r * 3 + c] = s; } return C; };
 const rX = a => { const c = Math.cos(a), s = Math.sin(a); return [1,0,0, 0,c,-s, 0,s,c]; };
 const rY = a => { const c = Math.cos(a), s = Math.sin(a); return [c,0,s, 0,1,0, -s,0,c]; };
@@ -103,7 +105,6 @@ const $ = (id) => document.getElementById(id);
 const felt = $('felt');
 const objs = [];
 
-// пределы стола: вся ширина до панели; кубики наружу не укатываются
 function lay() {
   const w = Math.max(240, window.innerWidth - 372 - 28);
   const h = Math.max(240, window.innerHeight - 28);
@@ -124,14 +125,34 @@ function build() {
   for (let i = 0; i < 5; i++) {
     const c = document.createElement('div');
     c.className = 'cube' + (i === JOKER ? ' joker' : '');
-    let html = '';
-    for (let v = 1; v <= 6; v++) html += '<div class="f" style="transform:' + FACE_TF[v] + '">' + pipsHtml(v, i === JOKER) + '</div>';
-    c.innerHTML = html;
+    const faces = {};
+    for (let v = 1; v <= 6; v++) {
+      const d = document.createElement('div');
+      d.className = 'f';
+      d.style.transform = FACE_TF[v];
+      d.innerHTML = pipsHtml(v, i === JOKER);
+      c.appendChild(d);
+      faces[v] = d;
+    }
     c.onclick = () => toggle(i);
     felt.appendChild(c);
-    objs.push({ el:c, x: 30 + i * (S + 26), y: f.h * 0.4, vx:0, vy:0, m: targetMat(1), docked:false, slot:i, settled:true });
+    objs.push({ el:c, faces, x: 30 + i * (S + 26), y: f.h * 0.4, vx:0, vy:0, m: targetMat(1), docked:false, slot:i, settled:false });
+    showFlat(i);
   }
   sync();
+}
+
+// покой: видна только верхняя грань, никакого объёма
+function showFlat(i) {
+  const o = objs[i];
+  o.el.classList.add('flat');
+  for (let v = 1; v <= 6; v++) o.faces[v].style.display = (v === dice[i]) ? 'grid' : 'none';
+  o.el.style.transform = 'translate3d(' + Math.round(o.x) + 'px,' + Math.round(o.y) + 'px,0)';
+}
+function to3d(i) {
+  const o = objs[i];
+  o.el.classList.remove('flat');
+  for (let v = 1; v <= 6; v++) o.faces[v].style.display = 'grid';
 }
 
 function toggle(i) {
@@ -148,7 +169,7 @@ function startRoll(willRoll) {
   const keep = [], go = [];
   objs.forEach((o, i) => { (willRoll(i) ? go : keep).push(i); });
 
-  go.forEach(i => objs[i].el.classList.add('hide'));
+  go.forEach(i => { objs[i].el.classList.add('hide'); });
   keep.sort((a, b) => (dice[a] - dice[b]) || (a - b));
   const sp = dockSpots();
   keep.forEach((i, k) => { const o = objs[i]; o.docked = true; o.slot = k; o.dx = sp[k].x; o.dy = sp[k].y; });
@@ -159,10 +180,11 @@ function startRoll(willRoll) {
     go.forEach((i, k) => {
       const o = objs[i];
       o.m = targetMat(dice[i]);
-      o.x = -(S + 10);                                   // все у самой левой границы — видны сразу
-      o.y = 20 + (k * Math.max(60, (f.h - 40) / Math.max(1, go.length - 1))) % Math.max(80, f.h - 30);
-      o.vx = 5.5 + Math.random() * 2.2;                  // медленнее, чем было
-      o.vy = 1.6 + Math.random() * 2.2;
+      to3d(i);
+      o.x = -(S + 10);
+      o.y = 24 + (go.length > 1 ? k * ((f.h - 60) / (go.length - 1)) : f.h * 0.3);
+      o.vx = 5.5 + Math.random() * 2.2;
+      o.vy = 1.2 + Math.random() * 1.8;
       o.docked = false; o.settled = false; o.entered = false;
       o.el.classList.remove('hide');
     });
@@ -186,14 +208,15 @@ function step() {
     const a = objs[i];
     if (a.docked) {
       const t = (a.dx !== undefined) ? { x:a.dx, y:a.dy } : dockSpots()[a.slot];
-      a.x += (t.x - a.x) * 0.12; a.y += (t.y - a.y) * 0.12; a.vx = a.vy = 0;
+      a.x += (t.x - a.x) * 0.14; a.y += (t.y - a.y) * 0.14;
+      if (Math.abs(t.x - a.x) < 0.6) a.x = t.x;
+      if (Math.abs(t.y - a.y) < 0.6) a.y = t.y;
+      a.vx = a.vy = 0;
     } else {
       a.x += a.vx; a.y += a.vy;
       if (!a.entered && a.x >= 0 && a.x <= f.w) a.entered = true;
-      if (a.entered || a.x > 0) {                        // за рамку не выпускаем
-        if (a.x < 0) { a.x = 0; a.vx = -a.vx * 0.4; }
-        if (a.x > f.w) { a.x = f.w; a.vx = -a.vx * 0.4; }
-      }
+      if (a.x < 0) { a.x = 0; a.vx = -a.vx * 0.4; }
+      if (a.x > f.w) { a.x = f.w; a.vx = -a.vx * 0.4; }
       if (a.y < 0) { a.y = 0; a.vy = -a.vy * 0.4; }
       if (a.y > f.h) { a.y = f.h; a.vy = -a.vy * 0.4; a.vx *= 0.9; }
       a.vx *= 0.975; a.vy *= 0.975;
@@ -206,27 +229,45 @@ function step() {
         if (dist > 0 && dist < min) {
           const nx = dx / dist, ny = dy / dist, push = (min - dist) / 2;
           a.x -= nx * push; a.y -= ny * push; c.x += nx * push; c.y += ny * push;
-          const va = a.vx * nx + a.vy * ny, vc = c.vx * nx + c.vy * ny, sw = (vc - va) * 0.5;
-          a.vx -= nx * sw; a.vy -= ny * sw; c.vx += nx * sw; c.vy += ny * sw;
+          const va = a.vx * nx + a.vy * ny;              // проекции на линию центров
+          const vc = c.vx * nx + c.vy * ny;
+          if (va - vc > 0) {                             // только если сближаются: обмен нормальными
+            const d = va - vc;                           // составляющими, скорость по модулю та же
+            a.vx -= nx * d; a.vy -= ny * d;
+            c.vx += nx * d; c.vy += ny * d;
+            const sa = Math.hypot(a.vx, a.vy) || 1, sc = Math.hypot(c.vx, c.vy) || 1;
+            const pa = Math.hypot(a.vx + nx * d, a.vy + ny * d), pc = Math.hypot(c.vx - nx * d, c.vy - ny * d);
+            a.vx *= pa / sa; a.vy *= pa / sa;
+            c.vx *= pc / sc; c.vy *= pc / sc;
+          }
         }
       }
     }
     const speed = Math.hypot(a.vx, a.vy);
-    if (!a.docked && speed > 0.05) {
+    if (speed > 0.05) {                                  // качение: ось перпендикулярна движению
       a.m = mm(rAxis([a.vy / speed, -a.vx / speed, 0], speed / R), a.m);
-      a.settled = false;
+      if (a.settled) { a.settled = false; to3d(i); }
     } else if (!a.settled) {
       const C = mm(targetMat(dice[i]), invT(a.m));
       const aa = axisAngle(C);
-      a.m = mm(rAxis(aa.a, aa.ang * 0.14), a.m);
-      if (Math.abs(aa.ang) < 2 * DEG) { a.m = targetMat(dice[i]); a.settled = true; }
+      a.m = mm(rAxis(aa.a, aa.ang * 0.16), a.m);
+      if (Math.abs(aa.ang) < 3 * DEG) {                  // встал: показываем только верхнюю грань
+        a.m = targetMat(dice[i]);
+        a.settled = true;
+        showFlat(i);
+      }
     }
-    a.el.style.transform = 'translate3d(' + Math.round(a.x) + 'px,' + Math.round(a.y) + 'px,0) ' + cssMat(a.m);
+    if (!a.settled) {
+      a.el.style.transform = 'translate3d(' + Math.round(a.x) + 'px,' + Math.round(a.y) + 'px,0) ' + cssMat(a.m);
+    } else {
+      a.el.style.transform = 'translate3d(' + Math.round(a.x) + 'px,' + Math.round(a.y) + 'px,0)';
+    }
   }
   if (phase === 'enter') {
     enterT++;
     const moving = objs.some(o => !o.docked && (Math.hypot(o.vx, o.vy) > 0.05 || !o.settled));
-    if (!moving || enterT > 400) {
+    const dockMoving = objs.some(o => o.docked && (Math.abs(o.x - (o.dx !== undefined ? o.dx : dockSpots()[o.slot].x)) > 1 || Math.abs(o.y - (o.dy !== undefined ? o.dy : dockSpots()[o.slot].y)) > 1));
+    if ((!moving && !dockMoving) || enterT > 400) {
       objs.forEach(o => { if (!o.docked) { o.entered = true; if (o.x < 0) o.x = 8; if (o.x > f.w) o.x = f.w - 8; } });
       phase = 'settle';
     }
@@ -274,14 +315,15 @@ function newSeries() {
   throwNo = 0; picked = [false, false, false, false, false]; phase = 'idle';
   const f = lay();
   objs.forEach((o, i) => {
-    o.docked = false; o.slot = i; o.dx = o.dy = undefined; o.vx = o.vy = 0; o.settled = true; o.entered = true;
-    o.x = 30 + i * (S + 26); o.y = f.h * 0.4; o.el.classList.remove('hide');
+    o.docked = false; o.slot = i; o.dx = o.dy = undefined; o.vx = o.vy = 0; o.entered = true;
+    o.x = 30 + i * (S + 26); o.y = f.h * 0.4;
+    o.el.classList.remove('hide');
+    o.settled = true; showFlat(i);
   });
   $('hint').textContent = 'Новый ход: бросай все кубики.';
   $('rows').innerHTML = ''; $('sum').textContent = '—'; sync();
 }
 
-// приказ уходит ОДНИМ каналом: через opener, а без него — через хранилище
 function send(c) {
   const msg = { type: 'dice-write', rid: c.rid, value: c.isX ? 0 : c.value, isX: !!c.isX, t: Date.now() };
   if (window.opener) { window.opener.postMessage(msg, '*'); $('hint').textContent = 'Записано, ход переходит.'; return; }
@@ -300,7 +342,7 @@ window.addEventListener('message', (e) => {
 
 $('rollAll').onclick = () => { picked = [false, false, false, false, false]; startRoll(() => true); };
 $('rollSel').onclick = () => { const w = (i) => picked[i]; startRoll(w); };
-window.addEventListener('resize', () => { const f = lay(); objs.forEach(o => { if (!o.docked) { o.x = Math.max(0, Math.min(f.w, o.x)); o.y = Math.min(f.h, o.y); } }); });
+window.addEventListener('resize', () => { const f = lay(); objs.forEach((o, i) => { if (!o.docked) { o.x = Math.max(0, Math.min(f.w, o.x)); o.y = Math.min(f.h, o.y); } if (o.settled) showFlat(i); }); });
 
 build(); step();
 </script>
