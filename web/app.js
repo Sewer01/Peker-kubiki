@@ -1009,11 +1009,23 @@ function applyCommand(text) {
     case 'reset': resetTotals('голос'); break;
     case 'totals': announceTotals(); break;
     case 'bonuses': announcePremium(); break;
-    case 'askPoints':
+    case 'askPoints': {
+      const opt = diceOption(c.rid);
+      if (opt) {
+        const t2 = targetCell(c.pid, [c.rid]);
+        if (!t2) { speak('уже заполнено'); toast('Эта строка у тебя заполнена', true); break; }
+        if (opt.isX) { log('голос: ' + roundById(t2.rid).name + ' — X из последнего броска', 'ok'); setScore(c.pid, t2.rid, t2.strip, 0, 'голос', true); break; }
+        if (Math.abs(opt.value) > 400) { speak('таких очков не бывает'); break; }
+        log('голос: ' + roundById(t2.rid).name + ' — очки взяты из последнего броска: ' + opt.value, 'ok');
+        setScore(c.pid, t2.rid, t2.strip, opt.value, 'голос', false);
+        break;
+      }
       pendingAsk = { pid: c.pid, rid: c.rid, t: Date.now() };
+
       toast('Сколько очков в «' + roundById(c.rid).name + '»? Скажи число или «крест».', true);
       speak('сколько очков? назови число или скажи крест');
       break;
+    }
   }
 }
 
@@ -1032,6 +1044,7 @@ function announcePremium() {
 
 function newParty(source) {
   if (!Object.keys(state.cells).length) { toast('Партия и так пустая'); return; }
+  setDiceOptions([]);
   snapshot();
   state.players.forEach(p => { state.bank[p.id] = (Number(state.bank[p.id]) || 0) + partyTotal(p.id); });
   state.cells = {};
@@ -1225,6 +1238,26 @@ async function checkUpdate() {
   } catch (e) { /* интернета нет — молчим */ }
 }
 
+// значения из последнего броска в окне кубиков: rid -> { value, isX }
+let diceOptions = {};
+function setDiceOptions(list) {
+  diceOptions = {};
+  (list || []).forEach(o => { if (o && o.rid) diceOptions[o.rid] = { value: Number(o.value) || 0, isX: !!o.isX }; });
+}
+function diceOption(rid) {
+  const k = (rid === 'chance1' || rid === 'chance2') ? 'chance' : rid;
+  return diceOptions[k] || null;
+}
+
+// все сообщения от страницы кубиков приходят сюда
+function diceMsg(d) {
+  if (!d || !d.type) return;
+  if (d.type === 'dice-write') diceAccept(d);
+  else if (d.type === 'dice-reset') diceSync();
+  else if (d.type === 'dice-close') diceClose();
+  else if (d.type === 'dice-options') { if (d.t !== diceOptT) { diceOptT = d.t; setDiceOptions(d.options); log('кубики: вариантов для голоса — ' + Object.keys(diceOptions).length, 'ok'); } }
+}
+let diceOptT = 0;
 // ── Окно с кубиками ---------------------------------------------------------------
 // В приложении на Android второго окна нет: кубики открываются слоем поверх таблицы,
 // а переключаются между собой свайпом в любую сторону.
@@ -1308,7 +1341,7 @@ function diceClose() {
 }
 
 // команда пришла из страницы кубиков через оболочку
-window.diceCmd = (json) => { try { diceAccept(JSON.parse(json)); } catch (e) { } };
+window.diceCmd = (json) => { try { diceMsg(JSON.parse(json)); } catch (e) { } };
 
 // свайп по горизонтали в любую сторону: таблица ⇄ кубики по кругу
 function installSwipe() {
@@ -1431,14 +1464,12 @@ function initDice() {
   // свайп ловит оболочка (GestureDetector): страничный слушатель удваивал переключение
   window.addEventListener('message', (e) => {
     const d = e.data || {};
-    if (d.type === 'dice-write') diceAccept(d);
-    else if (d.type === 'dice-reset') diceSync();
-    else if (d.type === 'dice-close') diceClose();
+    diceMsg(d);
   });
   // тот же канал, если окно открыто отдельной вкладкой (без opener)
   window.addEventListener('storage', (e) => {
     if (e.key !== 'kubiki-dice-cmd' || !e.newValue) return;
-    try { diceAccept(JSON.parse(e.newValue)); } catch (err) { }
+    try { diceMsg(JSON.parse(e.newValue)); } catch (err) { }
   });
 }
 

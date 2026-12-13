@@ -277,6 +277,7 @@ function finish() {
   phase = 'idle';
   $('hint').textContent = throwNo >= 3 ? 'Третий бросок: выбирай комбинацию.' : 'Отметь кубики для переброса и нажми «Бросить выбранные».';
   render();
+  sendOptions(false);
 }
 
 function step() {
@@ -420,9 +421,21 @@ function newSeries() {
     o.settled = true; showFlat(i);
   });
   $('hint').textContent = 'Новый ход: бросай все кубики.';
-  $('rows').innerHTML = ''; $('sum').textContent = '—'; sync();
+  $('rows').innerHTML = ''; $('sum').textContent = '—'; sendOptions(true); sync();
 }
 
+// общий канал: приложение (Android) → окно → вкладка → хранилище
+function post(msg) {
+  if (window.DiceBridge) { try { window.DiceBridge.send(JSON.stringify(msg)); } catch (e) { } return; }
+  if (window.parent !== window) { try { window.parent.postMessage(msg, '*'); } catch (e) { } }
+  if (window.opener) { try { window.opener.postMessage(msg, '*'); } catch (e) { } return; }
+  try { localStorage.setItem('kubiki-dice-cmd', JSON.stringify(msg)); } catch (e) { }
+}
+// сообщаем таблице список комбинаций этого броска — чтобы голос мог взять очки из него
+function sendOptions(empty) {
+  const list = empty ? [] : Combi.list(dice, JOKER, throwNo === 1);
+  post({ type: 'dice-options', options: list.map(c => ({ rid: c.rid, value: c.isX ? 0 : c.value, isX: !!c.isX })), t: Date.now() });
+}
 function send(c) {
   const msg = { type: 'dice-write', rid: c.rid, value: c.isX ? 0 : c.value, isX: !!c.isX, t: Date.now() };
   if (window.DiceBridge) { window.DiceBridge.send(JSON.stringify(msg)); $('hint').textContent = 'Записано, ход переходит.'; return; }   // в приложении
