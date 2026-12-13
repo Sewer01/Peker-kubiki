@@ -35,6 +35,7 @@ class VoiceBridge(private val activity: MainActivity) {
     private val echoLock = Any()
     private var echoWords: Set<String> = emptySet()
     private var echoUntil = 0L
+    private var hardMuteUntil = 0L                 // сразу после озвучки не принимаем вообще ничего
     private var worker: Thread? = null
 
     companion object {
@@ -132,8 +133,19 @@ class VoiceBridge(private val activity: MainActivity) {
         }
     }
 
-    /** Голос договорил: окно эха сокращаем до полутора секунд после конца фразы. */
-    fun endSpoken() { synchronized(echoLock) { echoUntil = System.currentTimeMillis() + 1500L } }
+    /**
+     * Голос договорил. Первые две секунды не принимаем ничего: огрызок собственной фразы
+     * приходит не мгновенно, он ещё должен дотерпеть до конца фразы в распознавателе.
+     * Дальше ещё на две с половиной секунды отбрасываются фразы, целиком состоящие из
+     * слов нашего же ответа.
+     */
+    fun endSpoken() {
+        val now = System.currentTimeMillis()
+        synchronized(echoLock) {
+            hardMuteUntil = now + 2000L
+            echoUntil = now + 4500L
+        }
+    }
 
     private fun wordsOf(text: String): Set<String> =
         text.lowercase().map { if (it.isLetter()) it else ' ' }.joinToString("")
@@ -143,7 +155,10 @@ class VoiceBridge(private val activity: MainActivity) {
         val words = text.lowercase().map { if (it.isLetter()) it else ' ' }.joinToString("")
             .split(' ').filter { it.isNotEmpty() }
         if (words.isEmpty()) return false
-        val spoken = synchronized(echoLock) { if (System.currentTimeMillis() > echoUntil) emptySet() else echoWords }
+        val spoken = synchronized(echoLock) {
+            if (System.currentTimeMillis() < hardMuteUntil) return true
+            if (System.currentTimeMillis() > echoUntil) emptySet() else echoWords
+        }
         if (spoken.isEmpty()) return false
         return words.all { w -> spoken.any { s -> s.startsWith(w) || w.startsWith(s) } }
     }
@@ -271,7 +286,7 @@ class VoiceBridge(private val activity: MainActivity) {
                     if (text.isNotEmpty()) {
                         when {
                             conf < MIN_CONF -> Log.i(TAG, "фраза отброшена, уверенность " + conf + ": " + text)
-                            isEcho(text) -> Log.i(TAG, "похоже на эхо нашего голоса — пропущено: " + text)
+                            isEcho(text) -> Log.i(TAG, "эхо нашего голоса — пропущено: " + text)
                             else -> { Log.i(TAG, "принято: " + text + " (уверенность " + conf + ")"); send("onText", JSONObject.quote(text)) }
                         }
                     }
