@@ -90,7 +90,7 @@ class MainActivity : Activity() {
             js("window.AndroidVoice && window.AndroidVoice.onTts(" + (if (ru >= 0 || clips?.ready() == true) "true" else "false") + ")")
             tts?.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
                 override fun onStart(id: String?) { }
-                override fun onDone(id: String?) { if (id == "game") ui.post { voice?.setPaused(false) } }
+                override fun onDone(id: String?) { if (id == "game") ui.post { voice?.endSpoken(); voice?.setPaused(false) } }
                 override fun onError(id: String?) { if (id == "game") ui.post { voice?.setPaused(false) } }
                 override fun onError(id: String?, code: Int) { if (id == "game") ui.post { voice?.setPaused(false) } }
             })
@@ -234,6 +234,7 @@ class MainActivity : Activity() {
             runOnUiThread {
                 // Пока говорим — не слушаем, иначе программа распознаёт саму себя
                 voice?.setPaused(true)
+                voice?.noteSpoken(text)
                 if (ttsRu) {
                     tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "game")
                     // Основной способ вернуться к слушанию — сообщение движка, что голос договорил;
@@ -242,7 +243,7 @@ class MainActivity : Activity() {
                 } else {
                     clips?.stop()
                     val ms = clips?.speak(text) ?: 0L
-                    ui.postDelayed({ voice?.setPaused(false) }, ms + 250L)
+                    ui.postDelayed({ voice?.endSpoken(); voice?.setPaused(false) }, ms + 250L)
                 }
             }
         }

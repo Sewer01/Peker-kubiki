@@ -31,6 +31,10 @@ class VoiceBridge(private val activity: MainActivity) {
     @Volatile private var paused = false
     @Volatile private var running = false
     @Volatile private var resumeAt = 0L            // до этого времени ещё звучит голос программы
+    @Volatile private var dropPartial = false      // фразу до начала нашей озвучки сбрасываем
+    private val echoLock = Any()
+    private var echoWords: Set<String> = emptySet()
+    private var echoUntil = 0L
     private var worker: Thread? = null
 
     companion object {
@@ -112,7 +116,36 @@ class VoiceBridge(private val activity: MainActivity) {
      */
     fun setPaused(paused: Boolean) {
         this.paused = paused
-        if (!paused) resumeAt = System.currentTimeMillis() + 250
+        if (paused) dropPartial = true else resumeAt = System.currentTimeMillis() + 600
+    }
+
+    /**
+     * Запоминает, что программа сказала вслух. Слова из этой фразы командой быть не могут:
+     * микрофон обязательно успевает поймать окончание собственного голоса, и без такой
+     * защиты программа запускает сама себя по кругу.
+     */
+    fun noteSpoken(text: String) {
+        val words = wordsOf(text)
+        synchronized(echoLock) {
+            echoWords = words
+            echoUntil = System.currentTimeMillis() + 6000L + text.length * 60L
+        }
+    }
+
+    /** Голос договорил: окно эха сокращаем до полутора секунд после конца фразы. */
+    fun endSpoken() { synchronized(echoLock) { echoUntil = System.currentTimeMillis() + 1500L } }
+
+    private fun wordsOf(text: String): Set<String> =
+        text.lowercase().map { if (it.isLetter()) it else ' ' }.joinToString("")
+            .split(' ').filter { it.length >= 3 }.toSet()
+
+    private fun isEcho(text: String): Boolean {
+        val words = text.lowercase().map { if (it.isLetter()) it else ' ' }.joinToString("")
+            .split(' ').filter { it.isNotEmpty() }
+        if (words.isEmpty()) return false
+        val spoken = synchronized(echoLock) { if (System.currentTimeMillis() > echoUntil) emptySet() else echoWords }
+        if (spoken.isEmpty()) return false
+        return words.all { w -> spoken.any { s -> s.startsWith(w) || w.startsWith(s) } }
     }
 
     fun stop() { stopQuiet(); send("onState", "false") }
@@ -214,6 +247,11 @@ class VoiceBridge(private val activity: MainActivity) {
             if (n <= 0) { if (!running) break else continue }
             if (paused) continue                                   // голос программы: читаем и выбрасываем
             if (System.currentTimeMillis() < resumeAt) continue
+            if (dropPartial) {                                     // огрызок фразы до нашей озвучки кидается
+                dropPartial = false
+                lastPartial = ""
+                try { rec.reset() } catch (e: Exception) { }
+            }
             val pcm = if (rate == TARGET) buf.copyOfRange(0, n) else downsample(buf, n, rate)
             for (i in pcm.indices) { val a = abs(pcm[i].toInt()); if (a > peak) peak = a }
             val endpoint = rec.acceptWaveForm(pcm, pcm.size)        // сам распознаватель видит конец фразы
@@ -231,8 +269,11 @@ class VoiceBridge(private val activity: MainActivity) {
                     val text = words(raw)
                     val conf = confidence(raw)
                     if (text.isNotEmpty()) {
-                        if (conf >= MIN_CONF) send("onText", JSONObject.quote(text))
-                        else Log.i(TAG, "фраза отброшена, уверенность " + conf + ": " + text)
+                        when {
+                            conf < MIN_CONF -> Log.i(TAG, "фраза отброшена, уверенность " + conf + ": " + text)
+                            isEcho(text) -> Log.i(TAG, "похоже на эхо нашего голоса — пропущено: " + text)
+                            else -> { Log.i(TAG, "принято: " + text + " (уверенность " + conf + ")"); send("onText", JSONObject.quote(text)) }
+                        }
                     }
                     lastPartial = ""
                 } else {
