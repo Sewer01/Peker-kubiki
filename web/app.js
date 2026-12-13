@@ -1010,11 +1010,14 @@ function applyCommand(text) {
     case 'totals': announceTotals(); break;
     case 'bonuses': announcePremium(); break;
     case 'askPoints': {
-      const opt = diceOption(c.rid);
+      const t2 = targetCell(c.pid, [c.rid]);
+      if (!t2) { speak('уже заполнено'); toast('Эта строка у тебя заполнена', true); break; }
+      const opt = diceOption(c.rid) || (roundById(t2.rid).kind === 'school' ? { value: 0, isX: true } : null);
       if (opt) {
-        const t2 = targetCell(c.pid, [c.rid]);
-        if (!t2) { speak('уже заполнено'); toast('Эта строка у тебя заполнена', true); break; }
-        if (opt.isX) { log('голос: ' + roundById(t2.rid).name + ' — X из последнего броска', 'ok'); setScore(c.pid, t2.rid, t2.strip, 0, 'голос', true); break; }
+        if (opt.isX) {
+          log('голос: ' + roundById(t2.rid).name + ' — ' + (diceOption(c.rid) ? 'X из последнего броска' : 'свои: в броске этой школы нет'), 'ok');
+          setScore(c.pid, t2.rid, t2.strip, 0, 'голос', true); break;
+        }
         if (Math.abs(opt.value) > 400) { speak('таких очков не бывает'); break; }
         log('голос: ' + roundById(t2.rid).name + ' — очки взяты из последнего броска: ' + opt.value, 'ok');
         setScore(c.pid, t2.rid, t2.strip, opt.value, 'голос', false);
