@@ -1,7 +1,7 @@
 ; Инсталлятор «Покер на кубиках». Сборка: ISCC.exe installer\kubiki.iss (после build.ps1)
 ; Ставится в профиль пользователя: права администратора не нужны, программа может писать рядом с собой.
 #define AppName "Покер на кубиках"
-#define AppVersion "1.0.4"
+#define AppVersion "1.0.5"
 #define AppExe "Покер на кубиках.exe"
 #define SetupBase "Poker-na-kubikah-Setup"
 
