@@ -1217,6 +1217,15 @@ async function checkUpdate() {
 
 // ── Окно с кубиками ---------------------------------------------------------------
 let diceWin = null;
+let diceCmdT = 0;
+
+// приказ «записать» может прийти двумя каналами (postMessage и хранилище) —
+// повторяющийся по времени приказ пропускаем один раз, иначе ход уходит на два игрока
+function diceAccept(d) {
+  if (!d || !d.t || d.t === diceCmdT) return;
+  diceCmdT = d.t;
+  diceWrite(d);
+}
 
 function rowFullFor(pid, rid) {
   const n = state.settings.strips || 6;
@@ -1276,13 +1285,13 @@ function initDice() {
   if (b) b.onclick = diceOpen;
   window.addEventListener('message', (e) => {
     const d = e.data || {};
-    if (d.type === 'dice-write') diceWrite(d);
+    if (d.type === 'dice-write') diceAccept(d);
     else if (d.type === 'dice-reset') diceSync();
   });
   // тот же канал, если окно открыто отдельной вкладкой (без opener)
   window.addEventListener('storage', (e) => {
     if (e.key !== 'kubiki-dice-cmd' || !e.newValue) return;
-    try { diceWrite(JSON.parse(e.newValue)); } catch (err) { }
+    try { diceAccept(JSON.parse(e.newValue)); } catch (err) { }
   });
 }
 
