@@ -6,74 +6,68 @@
 <style>
   :root { --bg:#0f1a16; --panel:#16241f; --line:#274437; --ink:#eaf3ee; --dim:#9db8ad; --gold:#f2c14e; --red:#e0574a; --ok:#3ddc84; }
   * { box-sizing:border-box; }
-  body { margin:0; padding:12px; background:var(--bg); color:var(--ink); font:14px/1.4 "Segoe UI",system-ui,sans-serif; }
-  h1 { font-size:18px; margin:0 0 2px; }
-  .sub { color:var(--dim); font-size:13px; margin-bottom:10px; }
-  .wrap { display:flex; gap:12px; align-items:flex-start; flex-wrap:wrap; }
-  #arena { position:relative; flex:1 1 560px; min-height:440px; height:58vh; perspective:1000px;
-           background:radial-gradient(circle at 30% 20%, #1c3028, #0e1d17 72%); border:1px solid var(--line); border-radius:14px; overflow:hidden; }
+  html, body { height:100%; margin:0; }
+  body { background:var(--bg); color:var(--ink); font:14px/1.4 "Segoe UI",system-ui,sans-serif; overflow:hidden; }
+  #arena { position:absolute; inset:0; perspective:1100px;
+           background:radial-gradient(circle at 35% 25%, #1d3329, #0d1c16 75%); overflow:hidden; }
   .cube { position:absolute; width:92px; height:92px; transform-style:preserve-3d; cursor:pointer; left:0; top:0; }
   .f { position:absolute; width:92px; height:92px; border-radius:14px; background:#f7f4ec; border:2px solid #cbc5b2;
        padding:11px; display:grid; grid-template-columns:repeat(3,1fr); grid-template-rows:repeat(3,1fr); gap:4px;
        backface-visibility:hidden; box-shadow:inset 0 -6px 12px rgba(0,0,0,.10); }
   .cube.joker .f { border-color:var(--red); border-width:3px; }
-  .cube.pick .f { background:#fdf6df; }
+  .cube.pick .f { background:#fdf3d8; }
   .cube.pick::after { content:'переброс'; position:absolute; left:50%; top:-19px; transform:translateX(-50%);
                       background:var(--gold); color:#20180a; font-size:11px; padding:1px 6px; border-radius:8px; white-space:nowrap; }
-  .cube .jt { position:absolute; left:50%; bottom:-19px; transform:translateX(-50%); background:#b5301f; color:#fff; font-weight:600;
-              font-size:11px; padding:1px 6px; border-radius:8px; white-space:nowrap; }
+  .cube .jt { position:absolute; left:50%; bottom:-20px; transform:translateX(-50%); background:#b5301f; color:#fff;
+              font-weight:600; font-size:11px; padding:1px 6px; border-radius:8px; white-space:nowrap; }
   .pip { border-radius:50%; background:#22362e; visibility:hidden; }
   .pip.on { visibility:visible; }
   .pip.red { background:var(--red); }
-  .side { width:352px; display:flex; flex-direction:column; gap:7px; }
-  button { font:inherit; color:var(--ink); background:#1d3229; border:1px solid var(--line); border-radius:10px; padding:9px 11px; cursor:pointer; }
+  .side { position:absolute; right:10px; top:10px; width:340px; z-index:5; padding:10px;
+          background:rgba(13,24,20,.90); border:1px solid var(--line); border-radius:12px;
+          display:flex; flex-direction:column; gap:7px; }
+  .side h1 { font-size:16px; margin:0; }
+  .sub { color:var(--dim); font-size:12.5px; }
+  button { font:inherit; color:var(--ink); background:#1d3229; border:1px solid var(--line); border-radius:10px; padding:8px 10px; cursor:pointer; }
   button:hover:not(:disabled) { border-color:var(--gold); }
   button:disabled { opacity:.45; cursor:default; }
   button.main { background:var(--gold); color:#20180a; border-color:var(--gold); font-weight:600; }
   button.mini { padding:2px 8px; font-size:12px; border-radius:8px; }
   .rolls { font-size:12.5px; color:var(--dim); }
   .rolls b { color:var(--ink); }
-  .combi h2 { font-size:13.5px; margin:6px 0 4px; color:var(--dim); font-weight:600; }
+  .hint { color:var(--gold); font-size:12.5px; }
+  .tip { font-size:11.5px; color:var(--dim); }
   table { border-collapse:collapse; width:100%; font-size:13px; }
   td, th { padding:3px 6px; border-bottom:1px solid #1e3329; text-align:left; }
   td.v { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; font-weight:600; }
   td.how { color:var(--dim); font-size:12px; white-space:nowrap; }
   tr.taken td { color:#5c7268; text-decoration:line-through; }
   tr.taken button { display:none; }
-  .sum { margin-top:6px; padding:6px 8px; background:#132019; border:1px solid var(--line); border-radius:9px; font-size:12px; color:var(--dim); }
+  .sum { margin-top:4px; padding:5px 7px; background:#132019; border:1px solid var(--line); border-radius:9px; font-size:12px; color:var(--dim); }
   .sum b { color:var(--ink); }
   .who { color:var(--ok); }
-  .hint { color:var(--gold); font-size:12.5px; }
-  .tip { font-size:12px; color:var(--dim); }
 </style>
 </head>
 <body>
-  <h1>⚄ Кубики</h1>
-  <div class="sub" id="who">ходи: —</div>
+  <div id="arena"></div>
 
-  <div class="wrap">
-    <div id="arena"></div>
-
-    <div class="side">
-      <button class="main" id="rollAll">Бросить все кубики</button>
-      <button id="rollSel">Бросить выбранные</button>
-      <div class="rolls">бросок <b id="throw">—</b> из 3 · очков ×2 <b id="dbl">нет</b> · на переброс: <b id="npick">0</b></div>
-      <div class="rolls hint" id="hint">Нажми «Бросить все кубики».</div>
-      <div class="tip">Отмеченный кубик уходит из ряда в поле и участвует в перебросе; остальные лежат в ряду слева сверху и не двигаются.</div>
-      <div class="combi">
-        <h2>Комбинации из этих кубиков</h2>
-        <table><thead><tr><th>строка</th><th class="how">из каких</th><th class="v">очки</th><th></th></tr></thead><tbody id="rows"></tbody></table>
-        <div class="sum" id="sum">—</div>
-      </div>
-    </div>
+  <div class="side">
+    <h1>⚄ Кубики</h1>
+    <div class="sub" id="who">ходи: —</div>
+    <button class="main" id="rollAll">Бросить все кубики</button>
+    <button id="rollSel">Бросить выбранные</button>
+    <div class="rolls">бросок <b id="throw">—</b> из 3 · очков ×2 <b id="dbl">нет</b> · на переброс: <b id="npick">0</b></div>
+    <div class="rolls hint" id="hint">Нажми «Бросить все кубики».</div>
+    <div class="tip">Пятый кубик — джокер: джокером является только его единица, она может стать любым номиналом. После «Бросить выбранные» оставшиеся кубики выстраиваются в ряд слева сверху.</div>
+    <table><thead><tr><th>строка</th><th class="how">из каких</th><th class="v">очки</th><th></th></tr></thead><tbody id="rows"></tbody></table>
+    <div class="sum" id="sum">—</div>
   </div>
 
 <script src="combi.js"></script>
 <script>
 const JOKER = 4;                                   // индекс джокера (пятый кубик)
-const S = 92, H = S / 2;
+const S = 92, H = S / 2, ROLL_MS = 2000, STEPS = 5;
 const PIPS = { 1:[4], 2:[0,8], 3:[0,4,8], 4:[0,2,6,8], 5:[0,2,4,6,8], 6:[0,2,3,5,6,8] };
-// гранль → поворот кубика, который ставит её к зрителю
 const SHOW = { 1:[0,0], 6:[0,180], 3:[0,-90], 4:[0,90], 2:[-90,0], 5:[90,0] };
 const FACE_TF = {
   1:'translateZ(' + H + 'px)', 6:'rotateY(180deg) translateZ(' + H + 'px)',
@@ -81,7 +75,7 @@ const FACE_TF = {
   2:'rotateX(90deg) translateZ(' + H + 'px)', 5:'rotateX(-90deg) translateZ(' + H + 'px)'
 };
 let dice = [1, 1, 1, 1, 1];
-let picked = [false, false, false, false, false];  // отмеченные = на переброс
+let picked = [false, false, false, false, false];
 let throwNo = 0, rolling = false, taken = {}, turn = null, series = '';
 const $ = (id) => document.getElementById(id);
 const arena = $('arena');
@@ -96,7 +90,16 @@ function pips(v, joker) {
   return h;
 }
 
+// поле для катания: вся ширина слева от панели
+function field() { return { w: Math.max(200, window.innerWidth - 372) - S, h: window.innerHeight - S - 20 }; }
+function dockSpots() {
+  const out = [];
+  for (let i = 0; i < 5; i++) out.push({ x: 16 + i * (S + 12), y: 18 });
+  return out;
+}
+
 function build() {
+  const f = field();
   for (let i = 0; i < 5; i++) {
     const c = document.createElement('div');
     c.className = 'cube' + (i === JOKER ? ' joker' : '');
@@ -106,60 +109,43 @@ function build() {
     c.innerHTML = html;
     c.onclick = () => toggle(i);
     arena.appendChild(c);
-    objs.push({ el:c, x:20 + i * 104, y:60, vx:0, vy:0, rx:0, ry:0, trx:0, try:0, dock:i, free:false });
+    objs.push({ el:c, x: 30 + i * (S + 26), y: f.h * 0.45, vx:0, vy:0, rx:0, ry:0, trx:0, try:0, docked:false });
   }
-  dockAll();
-}
-
-function dockSpots() {
-  const per = Math.max(1, Math.floor((arena.clientWidth - 16) / (S + 12)));
-  const out = [];
-  for (let i = 0; i < 5; i++) out.push({ x: 14 + (i % per) * (S + 12), y: 14 + Math.floor(i / per) * (S + 26) });
-  return out;
-}
-function dockAll() {
-  const sp = dockSpots();
-  objs.forEach((o, i) => { o.free = false; o.dock = i; o.vx = o.vy = 0; o.x = sp[i].x; o.y = sp[i].y; aim(i); });
   sync();
 }
-function aim(i) { const t = SHOW[dice[i]]; objs[i].trx = t[0]; objs[i].try = t[1]; }
 
 function toggle(i) {
   if (rolling || !throwNo) return;
   picked[i] = !picked[i];
   const o = objs[i];
-  if (picked[i]) {                                  //release into the arena
-    o.free = true; o.vx = (Math.random() - 0.5) * 6; o.vy = (Math.random() - 0.5) * 6;
-    const b = bounds();
-    o.x = Math.min(b.w, Math.max(0, b.w * 0.45 + Math.random() * b.w * 0.3));
-    o.y = Math.min(b.h, Math.max(b.h * 0.35, b.h * 0.4 + Math.random() * b.h * 0.3));
-  } else {
-    const sp = dockSpots(); o.free = false; o.vx = o.vy = 0; o.x = sp[i].x; o.y = sp[i].y;
+  if (picked[i]) {                                   // снимаем с ряда и выпускаем в поле
+    const f = field();
+    o.docked = false;
+    o.x = Math.min(f.w, f.w * 0.35 + Math.random() * f.w * 0.4);
+    o.y = Math.min(f.h, f.h * 0.4 + Math.random() * f.h * 0.4);
+    o.vx = (Math.random() - 0.5) * 4; o.vy = (Math.random() - 0.5) * 4;
   }
   sync();
 }
 
-function bounds() { return { w: arena.clientWidth - S, h: arena.clientHeight - S }; }
-
 function step() {
-  const b = bounds();
+  const f = field(), sp = dockSpots();
   for (let i = 0; i < objs.length; i++) {
     const a = objs[i];
-    if (!a.free) {                                  // лежат в ряду: только доворот к нужной грани
-      a.x += (dockSpots()[i].x - a.x) * 0.25;
-      a.y += (dockSpots()[i].y - a.y) * 0.25;
+    if (a.docked) {                                  // лежит в ряду слева сверху
+      a.x += (sp[i].x - a.x) * 0.2; a.y += (sp[i].y - a.y) * 0.2; a.vx = a.vy = 0;
     } else {
       a.x += a.vx; a.y += a.vy;
       if (a.x < 0) { a.x = 0; a.vx = -a.vx * 0.45; }
-      if (a.x > b.w) { a.x = b.w; a.vx = -a.vx * 0.45; }
+      if (a.x > f.w) { a.x = f.w; a.vx = -a.vx * 0.45; }
       if (a.y < 0) { a.y = 0; a.vy = -a.vy * 0.45; }
-      if (a.y > b.h) { a.y = b.h; a.vy = -a.vy * 0.45; a.vx *= 0.8; }
-      a.vx *= 0.90; a.vy *= 0.90;                   // заметное трение: кубики быстро встают
-      if (Math.abs(a.vx) < 0.06) a.vx = 0;
-      if (Math.abs(a.vy) < 0.06) a.vy = 0;
+      if (a.y > f.h) { a.y = f.h; a.vy = -a.vy * 0.45; a.vx *= 0.85; }
+      a.vx *= 0.93; a.vy *= 0.93;
+      if (Math.abs(a.vx) < 0.05) a.vx = 0;
+      if (Math.abs(a.vy) < 0.05) a.vy = 0;
       for (let j = i + 1; j < objs.length; j++) {
         const c = objs[j];
-        if (!c.free) continue;
+        if (c.docked) continue;
         const dx = c.x - a.x, dy = c.y - a.y, dist = Math.hypot(dx, dy), min = S * 0.94;
         if (dist > 0 && dist < min) {
           const nx = dx / dist, ny = dy / dist, push = (min - dist) / 2;
@@ -169,43 +155,49 @@ function step() {
         }
       }
     }
-    a.rx += (a.trx - a.rx) * 0.16; a.ry += (a.try - a.ry) * 0.16;
+    a.rx += (a.trx - a.rx) * 0.07;                   // медленный доворот
+    a.ry += (a.try - a.ry) * 0.07;
     a.el.style.transform = 'translate3d(' + Math.round(a.x) + 'px,' + Math.round(a.y) + 'px,0) rotateX(' + a.rx.toFixed(1) + 'deg) rotateY(' + a.ry.toFixed(1) + 'deg)';
   }
   requestAnimationFrame(step);
 }
 
-function spin(i) {                                   // полный оборот перед новой гранью
-  objs[i].trx = SHOW[dice[i]][0] + 360 * (1 + Math.floor(Math.random() * 2));
-  objs[i].try = SHOW[dice[i]][1] + 360 * (Math.random() < 0.5 ? 1 : 2);
-}
-
+// около 2 секунд, за это время сменяется до 5 номиналов
 function roll(which) {
   if (rolling) return;
-  if (throwNo >= 3) { $('hint').textContent = 'Три броска сыграны — записывай или дождись хода другого игрока.'; return; }
+  if (throwNo >= 3) { $('hint').textContent = 'Три броска сыграны — записывай комбинацию.'; return; }
   rolling = true;
-  const b = bounds();
+  const f = field();
   objs.forEach((o, i) => {
     if (!which(i)) return;
-    o.free = true;
-    o.x = Math.min(b.w, Math.max(0, b.w * (0.3 + Math.random() * 0.5)));
-    o.y = Math.min(b.h, Math.max(0, b.h * (0.3 + Math.random() * 0.5)));
-    o.vx = (Math.random() - 0.5) * 26; o.vy = (Math.random() - 0.5) * 22;
-    spin(i);
+    o.docked = false;
+    o.x = Math.min(f.w, Math.max(0, f.w * (0.25 + Math.random() * 0.5)));
+    o.y = Math.min(f.h, Math.max(0, f.h * (0.3 + Math.random() * 0.5)));
+    o.vx = (Math.random() - 0.5) * 16; o.vy = (Math.random() - 0.5) * 14;
   });
+  let n = 0;
+  const show = (i, v) => { const t = SHOW[v]; objs[i].trx = t[0] + 360 * (n + 1); objs[i].try = t[1] + 360 * (n + 1); };
   const flick = setInterval(() => {
-    objs.forEach((o, i) => { if (which(i)) { const t = SHOW[1 + Math.floor(Math.random() * 6)]; o.trx = t[0] + 360; o.try = t[1] + 360; } });
-  }, 120);
+    n++;
+    objs.forEach((o, i) => { if (which(i)) show(i, 1 + Math.floor(Math.random() * 6)); });
+  }, ROLL_MS / STEPS);
   setTimeout(() => {
     clearInterval(flick);
     dice = dice.map((v, i) => which(i) ? 1 + Math.floor(Math.random() * 6) : v);
-    objs.forEach((o, i) => { if (which(i)) aim(i); });
+    objs.forEach((o, i) => {
+      if (!which(i)) return;
+      const t = SHOW[dice[i]];
+      o.trx = t[0] + 360 * (n + 1); o.try = t[1] + 360 * (n + 1);
+      o.vx *= 0.3; o.vy *= 0.3;
+    });
     throwNo++;
     rolling = false;
-    setTimeout(() => { picked = [false, false, false, false, false]; dockAll(); }, 520);
+    // после переброса кубики, которые не перебрасывались, встают в ряд слева сверху
+    if (throwNo > 1) objs.forEach((o, i) => { if (!which(i)) o.docked = true; });
+    picked = [false, false, false, false, false];
     $('hint').textContent = throwNo >= 3 ? 'Третий бросок: выбирай комбинацию.' : 'Отметь кубики для переброса и нажми «Бросить выбранные».';
     render();
-  }, 780);
+  }, ROLL_MS);
 }
 
 function render() {
@@ -228,6 +220,7 @@ function render() {
     body.appendChild(tr);
   });
   $('sum').innerHTML = 'сумма всех кубиков <b>' + Combi.sum(dice) + '</b> · джокер = <b>' + dice[JOKER] + '</b>' +
+    (Combi.isWild(dice, JOKER) ? ' · единица джокера сейчас любая' : '') +
     (throwNo === 1 ? ' · первый бросок: очки удвоены, кроме «шанса»' : '');
   sync();
 }
@@ -238,14 +231,16 @@ function sync() {
   $('dbl').textContent = throwNo === 1 ? 'да' : 'нет';
   $('npick').textContent = picked.filter(Boolean).length;
   $('rollSel').disabled = !throwNo || throwNo >= 3 || rolling || !picked.some(Boolean);
-  $('rollAll').disabled = rolling || (throwNo >= 3);
+  $('rollAll').disabled = rolling || throwNo >= 3;
   $('who').innerHTML = turn ? ('ходи: <span class="who">' + turn.name + '</span>') : 'кого записать — спросит программа на записи';
 }
 
 function newSeries() {
   throwNo = 0; picked = [false, false, false, false, false]; rolling = false;
+  const f = field();
+  objs.forEach((o, i) => { o.docked = false; o.vx = o.vy = 0; o.x = 30 + i * (S + 26); o.y = f.h * 0.45; });
   $('hint').textContent = 'Новый ход: бросай все кубики.';
-  dockAll(); $('rows').innerHTML = ''; $('sum').textContent = '—';
+  $('rows').innerHTML = ''; $('sum').textContent = '—'; sync();
 }
 
 function send(c) {
@@ -264,12 +259,11 @@ window.addEventListener('message', (e) => {
   }
 });
 
-$('rollAll').onclick = () => { picked = [false, false, false, false, false]; objs.forEach(o => { o.free = true; }); roll(() => true); };
+$('rollAll').onclick = () => { picked = [false, false, false, false, false]; objs.forEach(o => { o.docked = false; }); roll(() => true); };
 $('rollSel').onclick = () => { const w = (i) => picked[i]; roll(w); };
-window.addEventListener('resize', () => { const sp = dockSpots(); objs.forEach((o, i) => { if (!o.free) { o.x = sp[i].x; o.y = sp[i].y; } }); });
+window.addEventListener('resize', () => { const f = field(); objs.forEach(o => { if (!o.docked) { o.x = Math.min(f.w, o.x); o.y = Math.min(f.h, o.y); } }); });
 
-build(); render0(); step();
-function render0() { $('rows').innerHTML = ''; $('sum').textContent = '—'; sync(); }
+build(); step();
 </script>
 </body>
 </html>
