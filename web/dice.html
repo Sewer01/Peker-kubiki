@@ -284,7 +284,6 @@ function step() {
     } else if (!a.settled) {
       const C = mm(targetMat(dice[i]), invT(a.m));
       const aa = axisAngle(C);
-      turnAfterStop = Math.max(turnAfterStop, Math.round(Math.abs(aa.ang) / DEG));   // временная метрика
       a.m = mm(rAxis(aa.a, aa.ang * 0.25), a.m);
       if (Math.abs(aa.ang) < 3 * DEG) {                  // встал: показываем только верхнюю грань
         a.m = targetMat(dice[i]);
