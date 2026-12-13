@@ -126,7 +126,7 @@ button.danger{background:#3a1f22;border-color:#6b3236;color:#ffc9c9;margin-top:a
 
 /* Разделители групп, премия ряда, X и минусы */
 .board tr.sep th,.board tr.sep td{height:14px;background:#0b1310;border:0;padding:0}
-.board th.rowhead i.rowbonus{display:block;font-size:12px;font-weight:400;color:var(--acc);opacity:.85}
+.board th.rowhead i.rowbonus{display:block;font-size:9px;font-weight:400;color:var(--acc);opacity:.85}
 .board td.cell i.plus{position:absolute;top:2px;right:4px;font-size:12px;font-style:normal;color:#0d1a13;
   background:var(--acc);border-radius:8px;padding:0 5px}
 .board td.cell.won{background:#20361f;box-shadow:inset 0 0 0 2px var(--acc)}
@@ -276,7 +276,7 @@ button.danger{background:#3a1f22;border-color:#6b3236;color:#ffc9c9;margin-top:a
 /* телефон: колонка названий уже, ячейки шире — иначе цифры не влезают */
 @media (max-width: 760px){
   .board{width:max-content;min-width:100%}
-  .board th.rowhead{width:98px;padding:4px 6px;font-size:14px}
+  .board th.rowhead{width:58px;padding:3px 4px;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .board thead th{padding:5px 4px;font-size:15px}
   .board td.cell{min-width:56px;font-size:17px}
   .board tr.premia th,.board tr.premia td{font-size:16px}

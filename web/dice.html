@@ -10,12 +10,12 @@
   body { background:var(--bg); color:var(--ink); font:14px/1.4 "Segoe UI",system-ui,sans-serif; overflow:hidden; }
   #felt { position:absolute; left:14px; top:14px; bottom:14px; border:2px solid #3a5d4d; border-radius:16px;
           background:radial-gradient(circle at 35% 25%, #1d3329, #0d1c16 78%); perspective:1200px; overflow:hidden; }
-  .cube { position:absolute; width:92px; height:92px; left:0; top:0; transform-style:preserve-3d; cursor:pointer;
+  .cube { position:absolute; width:var(--cube,92px); height:var(--cube,92px); left:0; top:0; transform-style:preserve-3d; cursor:pointer;
           transition:opacity .22s; }
   .cube.hide { opacity:0; pointer-events:none; }
   /* в покое кубик — плоская верхняя грань, без намёка на объём */
   .cube.flat { transform-style:flat; }
-  .f { position:absolute; width:92px; height:92px; border-radius:14px; background:#f7f4ec; border:2px solid #cbc5b2;
+  .f { position:absolute; width:var(--cube,92px); height:var(--cube,92px); border-radius:calc(var(--cube,92px) * .15); background:#f7f4ec; border:2px solid #cbc5b2;
        padding:11px; display:grid; grid-template-columns:repeat(3,1fr); grid-template-rows:repeat(3,1fr); gap:4px;
        backface-visibility:hidden; box-shadow:inset 0 -6px 12px rgba(0,0,0,.10); }
   .cube.flat .f { box-shadow:none; }
@@ -83,18 +83,31 @@
 <script src="combi.js"></script>
 <script>
 const JOKER = 4;
-const S = 92, DEG = Math.PI / 180;
-const R = S / Math.SQRT2;      // радиус качения кубика: 90° на перекат через ребро
+const DEG = Math.PI / 180;
 const ROLL_A = 0.07;           // постоянное замедление (px за кадр²), подобрано под ~1 с до стены
+// Размер кубика — пропорционально окну: на телефоне он меньше, на планшете и компьютере
+// остаётся прежним (верхняя граница 92 px).
+function cubeSize() {
+  const portrait = window.innerHeight > window.innerWidth;
+  const fw = Math.max(240, portrait ? window.innerWidth - 28 : window.innerWidth - 372 - 28);
+  const fh = Math.max(260, portrait ? Math.round(window.innerHeight * 0.44) : window.innerHeight - 28);
+  return Math.round(Math.min(92, Math.max(44, Math.min(fw / 6.4, fh / 4.4))));
+}
+let S = 92, H = 46, R = S / Math.SQRT2;
+let FACE_TF = {};
+function applyCubeSize() {
+  S = cubeSize(); H = S / 2; R = S / Math.SQRT2;
+  FACE_TF = {
+    1:'translateZ(' + H + 'px)', 6:'rotateY(180deg) translateZ(' + H + 'px)',
+    3:'rotateY(90deg) translateZ(' + H + 'px)', 4:'rotateY(-90deg) translateZ(' + H + 'px)',
+    2:'rotateX(90deg) translateZ(' + H + 'px)', 5:'rotateX(-90deg) translateZ(' + H + 'px)'
+  };
+  document.documentElement.style.setProperty('--cube', S + 'px');
+}
+applyCubeSize();
+addEventListener('resize', () => { applyCubeSize(); });
 const PIPS = { 1:[4], 2:[0,8], 3:[0,4,8], 4:[0,2,6,8], 5:[0,2,4,6,8], 6:[0,2,3,5,6,8] };
 const SHOW = { 1:[0,0], 6:[0,180], 3:[0,-90], 4:[0,90], 2:[-90,0], 5:[90,0] };
-const H = S / 2;
-const FACE_TF = {
-  1:'translateZ(' + H + 'px)', 6:'rotateY(180deg) translateZ(' + H + 'px)',
-  3:'rotateY(90deg) translateZ(' + H + 'px)', 4:'rotateY(-90deg) translateZ(' + H + 'px)',
-  2:'rotateX(90deg) translateZ(' + H + 'px)', 5:'rotateX(-90deg) translateZ(' + H + 'px)'
-};
-
 /* ---------- поворот матрицей: кубик катится, а не крутится на месте ---------- */
 const mm = (A, B) => { const C = new Array(9).fill(0); for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) { let s = 0; for (let k = 0; k < 3; k++) s += A[r * 3 + k] * B[k * 3 + c]; C[r * 3 + c] = s; } return C; };
 const rX = a => { const c = Math.cos(a), s = Math.sin(a); return [1,0,0, 0,c,-s, 0,s,c]; };
