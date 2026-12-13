@@ -117,5 +117,13 @@
     "один":  "odin.wav",
     "двадцать":  "dvadtsat.wav",
     "покер":  "poker.wav",
-    "партия":  "partiya.wav"
+    "партия":  "partiya.wav",
+    "премии":  "premii.wav",
+    "очки":  "ochki.wav",
+    "листе":  "liste.wav",
+    "прокол":  "prokol.wav",
+    "правильно":  "pravilno.wav",
+    "убрать":  "ubrat.wav",
+    "игроков":  "igrokov.wav",
+    "партии":  "partii.wav"
 }

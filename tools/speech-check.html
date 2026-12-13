@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><title>Проверка озвучки</title>
+<style>body{font:15px/1.5 monospace;background:#101a16;color:#eaf3ee;padding:18px}b{color:#f2c14e}.bad{color:#ff8a72}.ok{color:#3ddc84}</style>
+</head><body>
+<h2>Что скажет программа и какие фрагменты для этого есть</h2>
+<pre id="out">загрузка…</pre>
+<script>
+async function main() {
+  const out = [];
+  const appSrc = await (await fetch('/web/app.js')).text();
+  const manifest = await (await fetch('/android/app/src/main/assets/voice/manifest.json')).json();
+
+  // выдёргиваем из настоящей app.js только нужные функции
+  const grab = (name) => {
+    const i = appSrc.indexOf('function ' + name + '(');
+    if (i < 0) throw new Error('не нашёл ' + name);
+    let d = 0, j = appSrc.indexOf('{', i);
+    for (let k = j; k < appSrc.length; k++) {
+      if (appSrc[k] === '{') d++;
+      else if (appSrc[k] === '}') { d--; if (!d) return appSrc.slice(i, k + 1); }
+    }
+    throw new Error('не закрыл ' + name);
+  };
+  const schoolSay = appSrc.match(/const SCHOOL_SAY = \{[^}]*\}/)[0];
+  const util = await (await fetch('/web/util.js')).text();
+  const code = util + '\n' + schoolSay + '\n' + grab('words') + '\n' + grab('speakRow') + '\n' + grab('speakValue') +
+    '\nreturn { speakRow: speakRow, speakValue: speakValue, words: words };';
+  const F = new Function(code)();
+
+  // как Kotlin: нижний регистр, ё→е, только буквы/цифры, одиночные цифры словами
+  const DIG = { '0':'ноль','1':'один','2':'два','3':'три','4':'четыре','5':'пять','6':'шесть','7':'семь','8':'восемь','9':'девять' };
+  const norm = (s) => s.toLowerCase().replace(/ё/g, 'е');
+  const dict = {};
+  Object.keys(manifest).forEach(k => { dict[norm(k)] = true; });
+
+  const school = [1,2,3,4,5,6].map(n => ({ kind: 'school', name: String(n) }));
+  const other = [{ kind: 'line', name: 'Пара' }, { kind: 'line', name: 'Две пары' }, { kind: 'line', name: 'Покер' }, { kind: 'chance', name: 'Шанс' }];
+
+  out.push('<b>Школа</b>');
+  school.forEach(r => {
+    const phrases = [F.speakRow(r) + ', ' + F.speakValue(r, true, 0), F.speakRow(r) + ', ' + F.speakValue(r, false, 5), F.speakRow(r) + ', ' + F.speakValue(r, false, -6)];
+    out.push('  строка ' + r.name + ': ' + phrases.map(check).join(' | '));
+  });
+
+  out.push('<b>Другие строки</b>');
+  other.forEach(r => out.push('  ' + r.name + ': ' + [F.speakRow(r) + ', ' + F.speakValue(r, true, 0), F.speakRow(r) + ', ' + F.speakValue(r, false, 30)].map(check).join(' | ')));
+
+  out.push('<b>Премии и штраф</b>');
+  [
+    'премия строки ' + F.words(25),
+    'премия строки ' + F.words(183),
+    'премия колонки ' + F.words(60),
+    'сверхпремия ' + F.words(200),
+    'штраф ' + F.words(100),
+    'Итоги. Игрок 2 — ' + F.words(564),
+    'Премии. Игрок 1 — ' + F.words(125) + ', Игрок 2 — ' + F.words(260),
+    'Партия ' + F.words(2) + ' закрыта'
+  ].forEach(p => out.push('  ' + check(p)));
+
+  function check(text) {
+    const tokens = norm(text).split(/[^0-9a-zа-я]+/).filter(Boolean);
+    const miss = tokens.map(w => (w.length === 1 && /\d/.test(w)) ? (DIG[w] || w) : w).filter(w => !dict[w]);
+    const head = text.length > 46 ? text.slice(0, 46) + '…' : text;
+    return (miss.length ? '<span class="bad">НЕТ ФРАГМЕНТОВ [' + miss.join(', ') + ']</span> ← ' : '<span class="ok">ок</span> ← ') + head;
+  }
+
+  document.getElementById('out').innerHTML = out.join('\n') + '\n\nфрагментов в словаре: ' + Object.keys(dict).length;
+}
+main().catch(e => document.getElementById('out').textContent = 'ошибка: ' + e.message);
+</script>
+</body></html>

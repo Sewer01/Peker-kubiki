@@ -18,6 +18,7 @@ class ClipVoice(ctx: Context) {
     private val assets = ctx.assets
     private val words = HashMap<String, ShortArray>()
     private var rate = 22050
+    @Volatile private var generation = 0
 
     init {
         try {
@@ -82,7 +83,7 @@ class ClipVoice(ctx: Context) {
         return pcm.copyOfRange(from, to)
     }
 
-    /** Собирает фразу и начинает играть. Возвращает длительность в миллисекундах. */
+    /** Собирает фразу в поток и играет. Возвращает длительность в миллисекундах. */
     fun speak(text: String): Long {
         val parts = text.lowercase().replace('ё', 'е').split(Regex("[^0-9a-zа-я]+")).filter { it.isNotBlank() }
         val chunks = ArrayList<ShortArray>()
@@ -97,29 +98,50 @@ class ClipVoice(ctx: Context) {
         if (chunks.isEmpty()) return 0
         var total = 0
         for (c in chunks) total += c.size
-        val out = ShortArray(total)
+        val bytes = ByteArray(total * 2)
         var at = 0
-        for (c in chunks) { System.arraycopy(c, 0, out, at, c.size); at += c.size }
-
+        for (c in chunks) {
+            for (i in 0 until c.size) {
+                bytes[at] = (c[i].toInt() and 255).toByte()
+                bytes[at + 1] = ((c[i].toInt() shr 8) and 255).toByte()
+                at += 2
+            }
+        }
         val minBuf = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val track = AudioTrack(
             AudioManager.STREAM_MUSIC, rate, AudioFormat.CHANNEL_OUT_MONO,
-            AudioFormat.ENCODING_PCM_16BIT, maxOf(minBuf, total * 2), AudioTrack.MODE_STATIC)
-        try {
-            track.write(out, 0, out.size)
-            track.play()
-        } catch (e: Exception) {
-            Log.e(TAG, "не заиграло: " + e.message)
+            AudioFormat.ENCODING_PCM_16BIT, maxOf(minBuf * 2, 8192), AudioTrack.MODE_STREAM)
+        if (track.state != AudioTrack.STATE_INITIALIZED) {
+            Log.e(TAG, "плеер не инициализирован")
             try { track.release() } catch (ignored: Exception) { }
             return 0
         }
         val ms = total.toLong() * 1000 / rate
         Log.i(TAG, "озвучка (" + ms + " мс): " + said.joinToString(" ") +
                 (if (skipped.isEmpty()) "" else " | пропущено: " + skipped.joinToString(" ")))
-        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-            try { track.stop(); track.release() } catch (ignored: Exception) { }
-        }, ms + 250)
+        val gen = ++generation
+        Thread {
+            try {
+                track.play()
+                var off = 0
+                while (off < bytes.size && gen == generation) {
+                    val n = minOf(4096, bytes.size - off)
+                    val wrote = track.write(bytes, off, n)
+                    if (wrote <= 0) break
+                    off += wrote
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "не доиграло: " + e.message)
+            } finally {
+                try { track.stop() } catch (ignored: Exception) { }
+                try { track.release() } catch (ignored: Exception) { }
+            }
+        }.start()
         return ms
+    }
+
+    fun stop() {
+        generation++
     }
 
     fun ready(): Boolean = words.isNotEmpty()
