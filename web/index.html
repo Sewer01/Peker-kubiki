@@ -21,7 +21,8 @@
     <button id="btnVoice" class="voice-off" title="Голосовое управление">🎤 <span id="voiceLabel">голос</span></button>
     <span id="engineBadge" class="badge" title="Какой движок распознаёт речь">—</span>
     <span id="updBadge" class="badge warn hidden" role="button" title="Есть новая версия — нажми, чтобы установить"></span>
-    <button id="btnNewParty" title="Записать итоги партии в общий счёт и начать новую">Новая партия</button>
+    <button id="btnDice" title="Открыть окно с виртуальными кубиками">Игра</button>
+  <button id="btnNewParty" title="Записать итоги партии в общий счёт и начать новую">Новая партия</button>
     <button id="btnUndo" title="Отменить последнее действие">↶ Отмена</button>
     <button id="btnSettings" title="Игроки, поля и правила">⚙ Настройки</button>
   </div>
@@ -31,7 +32,7 @@
   <section class="board-wrap">
     <table id="board" class="board"></table>
     <p class="hint">У каждого игрока 6 полос на каждую строку и 7-я клетка — премия строки.
-      В школе жми на количество выпавших кубиков (3 кубика = Х, 0 очков), в других строках — цифры или X (прокол).
+      В школе жми на количество выпавших кубиков (3 кубика = Х, 0 очков), в других строках — цифры или «отказ» (---).
       Ходит по одному игроку: метка «ход» стоит у имени, запись не в свой ход не пройдёт.
       Исправить или очистить можно только последнюю запись — ход тогда вернётся назад.
       Пустую клетку заполняют только по порядку — в первую свободную полосу строки; «шанс» — колонками, сверху вниз.
@@ -65,6 +66,15 @@
   </aside>
 </main>
 
+<!-- Кому записать (первый бросок партии) -->
+<div id="whoOverlay" class="overlay hidden">
+  <div class="pad">
+    <div class="pad-head"><div><small>первый бросок партии</small><div class="pad-name">Кому записать?</div></div></div>
+    <div id="whoList" class="who"></div>
+    <button class="switch warn" data-who="cancel">✕ отмена</button>
+  </div>
+</div>
+
 <!-- Клавиатура -->
 <div id="padOverlay" class="overlay hidden">
   <div class="pad">
@@ -88,7 +98,7 @@
       <div class="dicetext" id="padPickHint">готовые значения</div>
       <div id="padPickGrid" class="pickgrid"></div>
       <div class="pickfoot">
-        <button class="switch" data-k="x">X — прокол (0 очков, без премии)</button>
+        <button class="switch" data-k="x">отказаться (0 очков, без премии)</button>
         <div class="switchrow">
           <button class="switch" data-k="toNumber">своё число</button>
           <button class="switch warn" data-k="clear">очистить ячейку</button>
@@ -105,7 +115,7 @@
         <button data-k="4">4</button><button data-k="5">5</button><button data-k="6">6</button>
         <button data-k="1">1</button><button data-k="2">2</button><button data-k="3">3</button>
         <button data-k="neg" class="fn">±</button><button data-k="0">0</button><button data-k="del" class="fn">⌫</button>
-        <button data-k="x" class="wide fn">X — прокол (0 очков, без премии)</button>
+        <button data-k="x" class="wide fn">отказаться (0 очков, без премии)</button>
         <button data-k="ok" class="ok wide">Записать</button>
       </div>
       <div class="switchrow">
@@ -169,12 +179,12 @@
         <label>Сумма школы отрицательная
           <span><input type="number" id="setPenalty" min="0" step="10"> очков штрафа</span></label>
         <label class="chk"><input type="checkbox" id="setKillNeg"> одно отрицательное число лишает всех премий</label>
-        <label class="chk"><input type="checkbox" id="setKillX"> X (прокол) вне школы лишает всех премий</label>
+        <label class="chk"><input type="checkbox" id="setKillX"> отказ (---) вне школы лишает всех премий</label>
         <small class="note">Премия строки (7-я клетка) достаётся тому, кто первым заполнил все свои полосы
-          в этой строке без минуса и без прокола: школа — 5×номер строки, остальные строки — его максимум.
+          в этой строке без минуса и без отказа: школа — 5×номер строки, остальные строки — его максимум.
           Премия колонки (строка после «Покера») — та же логика по вертикали: забирает первый, кто закрыл
           полосу целиком, размер — максимум в этой полосе. Кто не успел — X. Ряды «Шанс» премии не дают.
-          Минус или прокол ставит X во все клетки премий сразу. Нижняя «Премия» — сумма всех премий,
+          Минус или отказ ставит X во все клетки премий сразу. Нижняя «Премия» — сумма всех премий,
           засчитывается, когда лист заполнен целиком.</small>
         <button id="btnRulesReset">Вернуть правила по умолчанию</button>
       </div>
@@ -201,6 +211,7 @@
 <div id="toast" class="toast hidden"></div>
 
 <script src="util.js"></script>
+<script src="combi.js"></script>
 <script src="command.js"></script>
 <script src="voice.js"></script>
 <script src="app.js"></script>

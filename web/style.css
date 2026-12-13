@@ -212,3 +212,7 @@ button.danger{background:#3a1f22;border-color:#6b3236;color:#ffc9c9;margin-top:a
 .meter.big{height:22px}
 .meter-fill{height:100%;width:0%;background:linear-gradient(90deg,#3fae6f,#d8c14a 70%,#d8643f);transition:width .08s linear}
 #micList{width:100%;padding:9px;background:#12211a;color:var(--txt);border:1px solid var(--line);border-radius:8px}
+
+/* выбор игрока для первого броска */
+.who{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.who button{flex:1 1 40%;min-width:120px;font-size:16px;padding:12px}

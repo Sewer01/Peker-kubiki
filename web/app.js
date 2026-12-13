@@ -261,7 +261,7 @@ function calc(force) {
       for (let s = 0; s < strips; s++) {
         const c = cellOf(p.id, r.id, s);
         if (!c) continue;
-        const why = (c.x && r.kind !== 'school' && S.killOnX) ? 'прокол'
+        const why = (c.x && r.kind !== 'school' && S.killOnX) ? 'отказ'
           : (!c.x && (Number(c.v) || 0) < 0 && S.killOnNegative) ? 'минус' : '';
         if (!why) continue;
         res.deadRow[p.id + '|' + r.id] = why;
@@ -525,9 +525,9 @@ function cellHtml(p, r, s, pr, last) {
   const isLast = !!c && !!last && last.pid === p.id && last.rid === r.id && last.strip === s;
   const cls = ['cell', s === 0 ? 'pstart' : '', c ? 'set' : 'empty', isX ? (r.kind === 'school' ? 'schoolx' : 'xmark') : '',
     neg ? 'neg' : '', isLast ? 'last' : ''].join(' ');
-  const txt = !c ? '' : (isX ? 'X' : c.v);
+  const txt = !c ? '' : (isX ? (r.kind === 'school' ? 'X' : '---') : c.v);   // вне школы «отказ» — длинная черта
   const label = esc(p.name) + ', ' + esc(r.name) + ', полоса ' + (s + 1) +
-    (c ? (isX ? ', икс' : ', ' + c.v) : ', пусто') + (isLast ? ', последняя — её можно править' : '');
+    (c ? (isX ? (r.kind === 'school' ? ', свои' : ', отказ') : ', ' + c.v) : ', пусто') + (isLast ? ', последняя — её можно править' : '');
   return '<td class="' + cls + '" data-p="' + p.id + '" data-r="' + r.id + '" data-s="' + s +
     '" tabindex="0" role="button" aria-label="' + label + '">' + txt + '</td>';
 }
@@ -546,7 +546,7 @@ function premiumCell(p, r, pr) {
   const tip = w && w.pid === p.id ? 'премия за первое закрытие строки: +' + w.value
     : w ? 'премию строки забрал ' + playerById(w.pid).name
       : st.neg ? 'минус в строке — премии нет'
-        : st.prokol ? 'прокол в строке — премии нет'
+        : st.prokol ? 'отказ в строке — премии нет'
           : 'заполнены не все полосы: ' + st.filled + ' из ' + N();
   return '<td class="' + cls + '" title="' + esc(tip) + '">' + txt + '</td>';
 }
@@ -569,7 +569,7 @@ function colPremiumCell(p, s, pr) {
 
 function premiumTip(p, pr) {
   const lost = pr.lost[p.id] || 0;
-  return lost ? ('линий с минусом или проколом: ' + lost) : 'сумма премий по строкам и колонкам';
+  return lost ? ('линий с минусом или отказом: ' + lost) : 'сумма премий по строкам и колонкам';
 }
 
 function rowHint(r, pr) {
@@ -642,7 +642,7 @@ function setScore(pid, rid, strip, value, source, isX) {
   if (cell) { cell.classList.add('flash'); setTimeout(() => cell.classList.remove('flash'), 800); }
   const p = playerById(pid);
   if (moved) toast('По порядку: ' + r.name + ', полоса ' + (strip + 1), true);
-  log((source ? source + ': ' : '') + p.name + ', ' + r.name + ' (полоса ' + (strip + 1) + ') = ' + (isX ? 'X' : value) +
+  log((source ? source + ': ' : '') + p.name + ', ' + r.name + ' (полоса ' + (strip + 1) + ') = ' + (isX ? (r.kind === 'school' ? 'X' : 'отказ') : value) +
     (moved ? ' — по порядку' : ''), 'ok');
   const pr = calc();
   const won = [];
@@ -652,8 +652,10 @@ function setScore(pid, rid, strip, value, source, isX) {
   if (bonusAllX) won.push('сверхпремия ' + words(bonusAllX));
   const penaltyNow = (pr.strip[pid + '|' + strip] || {}).penalty || 0;
   if (penaltyNow && penaltyNow !== penaltyBefore) won.push('штраф ' + words(Math.abs(penaltyNow)));
-  speak(p.name + ', ' + speakRow(r) + ', ' + speakValue(r, isX, value) +
-    (won.length ? '. ' + won.join(', ') : ''));
+  const said = (isX && r.kind !== 'school')
+    ? p.name + ', отказался от ' + speakRow(r)
+    : p.name + ', ' + speakRow(r) + ', ' + speakValue(r, isX, value);
+  speak(said + (won.length ? '. ' + won.join(', ') : ''));
   pauseVoice(1700);                       // следующий игрок говорит после паузы
   checkFinished(source);
   return true;
@@ -677,7 +679,7 @@ function speakValue(r, isX, value) {
     const v = Number(value) || 0;
     return (v < 0 ? 'минус ' : v > 0 ? 'плюс ' : '') + RU.toWords(Math.abs(v));
   }
-  return isX ? 'икс' : RU.toWords(Number(value) || 0);
+  return isX ? 'отказался' : RU.toWords(Number(value) || 0);
 }
 
 function checkFinished(source) {
@@ -1203,9 +1205,79 @@ async function checkUpdate() {
   } catch (e) { /* интернета нет — молчим */ }
 }
 
+// ── Окно с кубиками ---------------------------------------------------------------
+let diceWin = null;
+
+function rowFullFor(pid, rid) {
+  const n = state.settings.strips || 6;
+  for (let s = 0; s < n; s++) if (!cellOf(pid, rid, s)) return false;
+  return true;
+}
+
+// отправляем в окно, кто ходит и какие строки у него уже закрыты
+function diceSync() {
+  if (!diceWin || diceWin.closed) return;
+  const pid = turnPlayer();
+  const taken = {};
+  if (pid) entryRows().forEach(r => { if (rowFullFor(pid, r.id)) taken[r.id] = true; });
+  diceWin.postMessage({ type: 'sync', turn: pid ? { pid, name: playerById(pid).name } : null, taken }, '*');
+}
+
+function diceOpen() {
+  if (diceWin && !diceWin.closed) { diceWin.focus(); diceSync(); return; }
+  diceWin = window.open('dice.html', 'kubiki-dice', 'width=920,height=780');
+  if (!diceWin) { toast('Браузер не открыл окно — разреши всплывающие окна', true); return; }
+  setTimeout(diceSync, 800);
+}
+
+// первый бросок партии: спрашиваем, кому записать
+function diceAskWho(cb) {
+  const box = $('#whoList');
+  box.innerHTML = '';
+  state.players.forEach(p => {
+    const b = document.createElement('button');
+    b.textContent = p.name;
+    b.onclick = () => { $('#whoOverlay').classList.add('hidden'); cb(p.id); };
+    box.appendChild(b);
+  });
+  $('#whoOverlay').querySelector('[data-who="cancel"]').onclick =
+    () => { $('#whoOverlay').classList.add('hidden'); log('кубики: запись отменена', 'err'); };
+  $('#whoOverlay').classList.remove('hidden');
+}
+
+function diceWrite(d) {
+  const put = (pid) => {
+    const slot = nextSlot(pid, d.rid);
+    if (!slot) { toast('В этой строке всё заполнено', true); speak('в этой строке всё заполнено'); diceSync(); return; }
+    const r = roundById(slot.rid);
+    const isX = !!d.isX;
+    const value = isX ? 0 : (r && r.kind === 'school' ? d.value : Combi.snap(slot.rid, d.value));
+    setScore(pid, slot.rid, slot.strip, value, 'кубики', isX);
+    diceSync();
+  };
+  const pid = turnPlayer();
+  if (!pid) { diceAskWho(put); return; }
+  put(pid);
+}
+
+function initDice() {
+  const b = $('#btnDice');
+  if (b) b.onclick = diceOpen;
+  window.addEventListener('message', (e) => {
+    const d = e.data || {};
+    if (d.type === 'dice-write') diceWrite(d);
+    else if (d.type === 'dice-reset') diceSync();
+  });
+  // тот же канал, если окно открыто отдельной вкладкой (без opener)
+  window.addEventListener('storage', (e) => {
+    if (e.key !== 'kubiki-dice-cmd' || !e.newValue) return;
+    try { diceWrite(JSON.parse(e.newValue)); } catch (err) { }
+  });
+}
+
 async function boot() {
   await load();
-  buildChips(); bind(); render(); renderSettings();
+  buildChips(); bind(); render(); renderSettings(); initDice();
   $('#chkTts').checked = state.voice.tts !== false;
   $('#chkWake').checked = state.voice.wake !== false;
   setTimeout(() => { checkUpdate(); }, 4000);
