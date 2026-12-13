@@ -88,6 +88,12 @@ class MainActivity : Activity() {
                 })
             if (ru >= 0) { ttsRu = true; tts?.language = Locale("ru", "RU") } else { clips = ClipVoice(this@MainActivity) }
             js("window.AndroidVoice && window.AndroidVoice.onTts(" + (if (ru >= 0 || clips?.ready() == true) "true" else "false") + ")")
+            tts?.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+                override fun onStart(id: String?) { }
+                override fun onDone(id: String?) { if (id == "game") ui.post { voice?.setPaused(false) } }
+                override fun onError(id: String?) { if (id == "game") ui.post { voice?.setPaused(false) } }
+                override fun onError(id: String?, code: Int) { if (id == "game") ui.post { voice?.setPaused(false) } }
+            })
         }
         askMic()
 
@@ -230,7 +236,9 @@ class MainActivity : Activity() {
                 voice?.setPaused(true)
                 if (ttsRu) {
                     tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "game")
-                    ui.postDelayed({ voice?.setPaused(false) }, 1200L + text.length * 95L)
+                    // Основной способ вернуться к слушанию — сообщение движка, что голос договорил;
+                    // этот таймер остаётся только страховкой, поэтому с большим запасом.
+                    ui.postDelayed({ voice?.setPaused(false) }, 2500L + text.length * 140L)
                 } else {
                     clips?.stop()
                     val ms = clips?.speak(text) ?: 0L

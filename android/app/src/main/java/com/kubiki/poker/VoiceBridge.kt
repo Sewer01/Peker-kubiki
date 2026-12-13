@@ -20,8 +20,8 @@ import kotlin.math.abs
  * Захват сделан вручную, а не готовым SpeechService: тот всегда просит 16000 Гц с
  * основного микрофона, а часть телефонов на таком режиме пишет тишину — звук формально
  * идёт, Vosk отвечает пустыми частичными результатами, и слов не слышно никогда.
- * Здесь перебираются источник и частота, выбирается тот, где микрофон действительно
- * даёт сигнал, при необходимости частота понижается до 16000 Гц.
+ * Здесь перебираются источники и частоты, выбирается режим с живым нерезаным звуком,
+ * при необходимости частота понижается до 16000 Гц.
  */
 class VoiceBridge(private val activity: MainActivity) {
 
@@ -31,7 +31,6 @@ class VoiceBridge(private val activity: MainActivity) {
     @Volatile private var paused = false
     @Volatile private var running = false
     @Volatile private var resumeAt = 0L            // до этого времени ещё звучит голос программы
-    @Volatile private var droppedPartial = false
     private var worker: Thread? = null
 
     companion object {
@@ -44,9 +43,9 @@ class VoiceBridge(private val activity: MainActivity) {
             MediaRecorder.AudioSource.MIC,
             MediaRecorder.AudioSource.DEFAULT
         )
-        private val RATES = intArrayOf(16000, 44100, 48000)
         private const val TARGET = 16000
-        private const val MIN_CONF = 0.35                    // ниже этой уверенности фразу не принимаем
+        private const val MIN_CONF = 0.20                    // ниже этой уверенности фразу не принимаем
+        private const val ENDPOINT_SILENCE = 1200L           // мс тишины, после которых фраза считается законченной
 
         /** Достает модель из assets в память приложения — один раз при первом запуске. */
         fun modelDir(ctx: Context): File? {
@@ -106,16 +105,14 @@ class VoiceBridge(private val activity: MainActivity) {
         }.start()
     }
 
-    /** На время озвучки перестаём слушать: иначе программа слышит саму себя и несёт лишнее. */
+    /**
+     * На время озвучки перестаём слушать: иначе программа слышит саму себя.
+     * Снимаем паузу, когда голос действительно договорил (об этом сообщает движок),
+     * и добавляем короткий запас, чтобы не подхватить окончание собственного слова.
+     */
     fun setPaused(paused: Boolean) {
         this.paused = paused
-        if (!paused) {
-            // Паузу снимают по таймеру, а голос программы может ещё звучать: даём
-            // полсекунды на договорить и сбрасываем распознаватель, чтобы обрывок
-            // собственной фразы не превратился в команду.
-            resumeAt = System.currentTimeMillis() + 700
-            droppedPartial = true
-        }
+        if (!paused) resumeAt = System.currentTimeMillis() + 250
     }
 
     fun stop() { stopQuiet(); send("onState", "false") }
@@ -128,58 +125,85 @@ class VoiceBridge(private val activity: MainActivity) {
         recognizer = null
     }
 
-    /** Перебирает режимы микрофона и выбирает тот, где есть живой сигнал. */
+    /** Пробует режимы микрофона, выбирает лучший и слушает им. */
     private fun loop(rec: Recognizer) {
-        for (src in SOURCES) {
-            for (rate in RATES) {
+        val good = ArrayList<Mode>()
+
+        for (rate in intArrayOf(TARGET, 44100, 48000)) {
+            for (src in SOURCES) {
                 if (!running) return
-                val minBuf = try {
-                    AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-                } catch (e: Exception) { continue }
-                if (minBuf <= 0) continue
-                val bufBytes = maxOf(minBuf, rate / 4 * 2)
-                val ar = try {
-                    AudioRecord(src, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufBytes)
-                } catch (e: Exception) { continue }
-                if (ar.state != AudioRecord.STATE_INITIALIZED) { try { ar.release() } catch (e: Exception) { }; continue }
-
-                val buf = ShortArray(bufBytes / 2)
-                try { ar.startRecording() } catch (e: Exception) { try { ar.release() } catch (e2: Exception) { }; continue }
-
-                // Полсекунды смотрим, есть ли в потоке живой сигнал и не режет ли он на краях
-                var peak = 0; var ms = 0; var clipped = 0
-                while (running && ms < 700) {
-                    val n = ar.read(buf, 0, buf.size)
-                    if (n <= 0) break
-                    for (i in 0 until n) {
-                        val v = abs(buf[i].toInt())
-                        if (v > peak) peak = v
-                        if (v >= 32700) clipped++
-                    }
-                    ms += n * 1000 / rate
+                val m = probeMode(src, rate)
+                if (m != null) {
+                    good.add(m)
+                    if (rate == TARGET && good.size >= 1 && m.peak >= 400 && m.clip <= 0.01) break
                 }
-                val clipRatio = if (ms > 0) clipped.toDouble() / (ms * rate / 1000.0) else 0.0
-                Log.i(TAG, "микрофон: источник=" + src + " частота=" + rate + " пик=" + peak +
-                    " клиппинг=" + Math.round(clipRatio * 1000) / 10.0 + "%")
-                if (peak < 120 || clipRatio > 0.03) {          // тишина или резаный звук — пробуем следующий режим
-                    try { ar.stop() } catch (e: Exception) { }
-                    try { ar.release() } catch (e: Exception) { }
-                    continue
-                }
-                send("onState", "true")
-                feed(rec, ar, buf, rate, peak)
-                try { ar.stop() } catch (e: Exception) { }
-                try { ar.release() } catch (e: Exception) { }
-                return
             }
+            if (good.isNotEmpty()) break            // если 16000 Гц где-то работает — других частот не надо
         }
-        Log.e(TAG, "не нашёлся ни один режим микрофона со звуком")
-        send("onState", "false")
-        fail("микрофон не передаёт звук — проверьте, не закрыт ли он другим приложением")
+        if (good.isEmpty()) {
+            Log.e(TAG, "не нашёлся ни один режим микрофона со звуком")
+            send("onState", "false")
+            fail("микрофон не передаёт звук — проверьте, не закрыт ли он другим приложением")
+            return
+        }
+        // Из режимов без среза берём самый громкий; если все режут — тот, что меньше режет.
+        val clean = good.filter { it.clip <= 0.01 }
+        val best = if (clean.isNotEmpty()) clean.maxByOrNull { it.peak }!! else good.minByOrNull { it.clip }!!
+        Log.i(TAG, "выбран микрофон: источник=" + best.src + " частота=" + best.rate +
+            " пик=" + best.peak + " клиппинг=" + Math.round(best.clip * 1000) / 10.0 + "% (проверено режимов: " + good.size + ")")
+
+        val ar = open(best.src, best.rate) ?: return
+        val bufSize = bufBytes(best.rate)
+        val buf = ShortArray(bufSize / 2)
+        try { ar.startRecording() } catch (e: Exception) {
+            Log.e(TAG, "запись не началась: " + e.message)
+            try { ar.release() } catch (e2: Exception) { }
+            send("onState", "false"); fail("не удалось начать запись с микрофона"); return
+        }
+        send("onState", "true")
+        feed(rec, ar, buf, best.rate)
+        try { ar.stop() } catch (e: Exception) { }
+        try { ar.release() } catch (e: Exception) { }
+    }
+
+    /** Открыть поток и за полсекунды померить уровень и долю обрезанных отсчётов. */
+    private fun bufBytes(rate: Int): Int {
+        val min = try {
+            AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        } catch (e: Exception) { -1 }
+        return maxOf(if (min > 0) min else rate, rate / 4 * 2)
+    }
+
+    private fun open(src: Int, rate: Int): AudioRecord? = try {
+        AudioRecord(src, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufBytes(rate))
+            .takeIf { it.state == AudioRecord.STATE_INITIALIZED }
+    } catch (e: Exception) { null }
+
+    private fun probeMode(src: Int, rate: Int): Mode? {
+        val ar = open(src, rate) ?: return null
+        val buf = ShortArray(bufBytes(rate) / 2)
+        try { ar.startRecording() } catch (e: Exception) { try { ar.release() } catch (e2: Exception) { }; return null }
+        var peak = 0; var ms = 0; var clipped = 0
+        while (running && ms < 600) {
+            val n = ar.read(buf, 0, buf.size)
+            if (n <= 0) break
+            for (i in 0 until n) {
+                val v = abs(buf[i].toInt())
+                if (v > peak) peak = v
+                if (v >= 32700) clipped++
+            }
+            ms += n * 1000 / rate
+        }
+        try { ar.stop() } catch (e: Exception) { }
+        try { ar.release() } catch (e: Exception) { }
+        val clipRatio = if (ms > 0) clipped.toDouble() / (ms * rate / 1000.0) else 0.0
+        Log.i(TAG, "режим: источник=" + src + " частота=" + rate + " пик=" + peak +
+            " клиппинг=" + Math.round(clipRatio * 1000) / 10.0 + "%")
+        return if (peak < 120 || clipRatio > 0.05) null else Mode(src, rate, peak, clipRatio)
     }
 
     /** Основной цикл: кадры в распознаватель, частичные и итоговые фразы на страницу. */
-    private fun feed(rec: Recognizer, ar: AudioRecord, buf: ShortArray, rate: Int, startPeak: Int) {
+    private fun feed(rec: Recognizer, ar: AudioRecord, buf: ShortArray, rate: Int) {
         var lastPartial = ""
         var lastVoice = System.currentTimeMillis()
         var lastPartialPoll = 0L
@@ -188,18 +212,11 @@ class VoiceBridge(private val activity: MainActivity) {
         while (running) {
             val n = ar.read(buf, 0, buf.size)
             if (n <= 0) { if (!running) break else continue }
-            if (paused) continue
-            if (System.currentTimeMillis() < resumeAt) {         // программа ещё договаривает
-                if (droppedPartial) {
-                    droppedPartial = false
-                    lastPartial = ""
-                    try { rec.reset() } catch (e: Exception) { }
-                }
-                continue
-            }
+            if (paused) continue                                   // голос программы: читаем и выбрасываем
+            if (System.currentTimeMillis() < resumeAt) continue
             val pcm = if (rate == TARGET) buf.copyOfRange(0, n) else downsample(buf, n, rate)
             for (i in pcm.indices) { val a = abs(pcm[i].toInt()); if (a > peak) peak = a }
-            rec.acceptWaveForm(pcm, pcm.size)
+            val endpoint = rec.acceptWaveForm(pcm, pcm.size)        // сам распознаватель видит конец фразы
             val now = System.currentTimeMillis()
             if (peak > 1200) lastVoice = now
             if (now - lastPartialPoll > 200) {
@@ -207,13 +224,8 @@ class VoiceBridge(private val activity: MainActivity) {
                 val part = partialOf(rec)
                 if (part.isNotEmpty() && part != lastPartial) { lastPartial = part; lastVoice = now; send("onPartial", JSONObject.quote(part)) }
             }
-            if (now - lastLevelLog > 3000) {
-                lastLevelLog = now
-                Log.i(TAG, "уровень микрофона за 3 с: пик " + peak)
-                peak = 0
-            }
-            // Тишина после фразы — забираем итог; длинная тишина без фразы — сбрасываем
-            if (now - lastVoice > 700) {
+            if (now - lastLevelLog > 3000) { lastLevelLog = now; Log.i(TAG, "уровень микрофона за 3 с: пик " + peak); peak = 0 }
+            if (endpoint || now - lastVoice > ENDPOINT_SILENCE) {
                 if (lastPartial.isNotEmpty()) {
                     val raw = rawResult(rec)
                     val text = words(raw)
@@ -223,7 +235,7 @@ class VoiceBridge(private val activity: MainActivity) {
                         else Log.i(TAG, "фраза отброшена, уверенность " + conf + ": " + text)
                     }
                     lastPartial = ""
-                } else if (now - lastVoice > 3000) {
+                } else {
                     try { rec.reset() } catch (e: Exception) { }
                 }
                 lastVoice = now
@@ -274,4 +286,7 @@ class VoiceBridge(private val activity: MainActivity) {
     }
 
     private fun fail(msg: String) { send("onError", JSONObject.quote(msg)) }
+
+    /** Результат замера одного режима микрофона. */
+    private data class Mode(val src: Int, val rate: Int, val peak: Int, val clip: Double)
 }
