@@ -1120,7 +1120,7 @@ function paintEngine(s) {
 
 function showTab(name) {
   $$('.tabs button[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
-  ['players', 'rows', 'rules', 'mic'].forEach(t => { const el = $('#tab-' + t); if (el) el.classList.toggle('hidden', t !== name); });
+  ['players', 'rows', 'rules', 'mic', 'about'].forEach(t => { const el = $('#tab-' + t); if (el) el.classList.toggle('hidden', t !== name); });
   if (name === 'mic') { try { renderMic(); } catch (e) { $('#micNote').textContent = 'список микрофонов не получен: ' + (e && e.message || e); } }
 }
 
@@ -1193,6 +1193,7 @@ function bind() {
   $('#padOverlay').addEventListener('click', e => { if (e.target.id === 'padOverlay') closePad(); });
   bindRules();
   bindMic();
+  bindAbout();
   document.addEventListener('keydown', e => {
     if (e.target && /INPUT|TEXTAREA/.test(e.target.tagName)) return;
     if (!$('#setOverlay').classList.contains('hidden')) { if (e.key === 'Escape') $('#btnSetClose').click(); return; }
@@ -1214,13 +1215,55 @@ function bind() {
 }
 
 /* Обновление программы: показываем значок только у установленной копии (из %LOCALAPPDATA%\Programs) */
-async function checkUpdate() {
+let updCurrent = '';
+function updStatus(text) { const el = $('#aboutUpd'); if (el) el.textContent = text; }
+function showUpdateButton(show) { const b = $('#btnDoUpdate'); if (b) b.classList.toggle('hidden', !show); }
+function appVersion() {
+  if (window.AndroidBridge && window.AndroidBridge.version) { try { return window.AndroidBridge.version() || ''; } catch (e) { } }
+  return updCurrent;
+}
+function paintVersion() {
+  const v = appVersion();
+  const h = $('#verLabel'); if (h) h.textContent = v ? 'версия ' + v : '';
+  const a = $('#aboutVer'); if (a) a.textContent = v || '—';
+}
+function bindAbout() {
+  paintVersion();
+  const apk = !!(window.AndroidBridge || window.kubikiApk);
+  const check = $('#btnCheckUpdate');
+  if (check) check.onclick = () => {
+    updStatus('проверяю…'); showUpdateButton(false);
+    if (apk && window.AndroidBridge && window.AndroidBridge.checkUpdate) { window.AndroidBridge.checkUpdate(); return; }
+    pcCheck();
+  };
+  const doIt = $('#btnDoUpdate');
+  if (doIt) doIt.onclick = () => {
+    if (apk && window.AndroidBridge && window.AndroidBridge.downloadUpdate) { window.AndroidBridge.downloadUpdate(); return; }
+    pcUpdate();
+  };
+}
+async function pcCheck() {
+  try {
+    const r = await fetch('/api/update');
+    if (!r.ok) { updStatus('не удалось: сервер ответил ' + r.status); return; }
+    const u = await r.json();
+    updCurrent = u.current || ''; paintVersion();
+    if (u.available) { updStatus('есть версия ' + u.version + ' — нажми «Обновить»'); showUpdateButton(true); }
+    else { updStatus('обновлений нет, стоит ' + u.current); showUpdateButton(false); }
+  } catch (e) { updStatus('не удалось проверить: нет связи'); }
+}
+async function pcUpdate() {
+  updStatus('устанавливаю…');
+  try { const res = await fetch('/api/update', { method: 'POST' }); const j = await res.json(); updStatus(j.message || 'устанавливаю'); }
+  catch (e) { updStatus('не получилось начать установку'); }
+}async function checkUpdate() {
   const b = $('#updBadge');
   if (!b || !serverOk) return;
   try {
     const r = await fetch('/api/update');
     if (!r.ok) return;
     const u = await r.json();
+    updCurrent = u.current || ''; paintVersion();
     if (!u.available || !u.installed) { b.classList.add('hidden'); return; }
     b.classList.remove('hidden');
     b.textContent = '⬆ обновление ' + u.version;
