@@ -146,13 +146,17 @@ function build() {
 function showFlat(i) {
   const o = objs[i];
   o.el.classList.add('flat');
-  for (let v = 1; v <= 6; v++) o.faces[v].style.display = (v === dice[i]) ? 'grid' : 'none';
+  for (let v = 1; v <= 6; v++) {
+    const face = o.faces[v];
+    if (v === dice[i]) { face.style.display = 'grid'; face.style.transform = 'none'; }   // грань лежит плоско
+    else { face.style.display = 'none'; face.style.transform = FACE_TF[v]; }              // иначе сплющенная грань схлопнется в линию
+  }
   o.el.style.transform = 'translate3d(' + Math.round(o.x) + 'px,' + Math.round(o.y) + 'px,0)';
 }
 function to3d(i) {
   const o = objs[i];
   o.el.classList.remove('flat');
-  for (let v = 1; v <= 6; v++) o.faces[v].style.display = 'grid';
+  for (let v = 1; v <= 6; v++) { o.faces[v].style.display = 'grid'; o.faces[v].style.transform = FACE_TF[v]; }
 }
 
 function toggle(i) {
