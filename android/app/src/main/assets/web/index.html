@@ -22,7 +22,8 @@
   <div class="head-actions">
     <button id="btnVoice" class="voice-off" title="Голосовое управление">🎤 <span id="voiceLabel">голос</span></button>
     <span id="engineBadge" class="badge" title="Какой движок распознаёт речь">—</span>
-    <button id="btnNewParty" title="Записать итоги партии в общий счёт и начать новую">Новая партия</button>
+        <button id="btnDice" title="Кубики для броска">Игра</button>
+<button id="btnNewParty" title="Записать итоги партии в общий счёт и начать новую">Новая партия</button>
     <button id="btnUndo" title="Отменить последнее действие">↶ Отмена</button>
     <button id="btnSettings" title="Игроки, поля и правила">⚙ Настройки</button>
   </div>
@@ -65,6 +66,18 @@
     <button id="btnResetTotals" class="danger">Сбросить общий счёт</button>
   </aside>
 </main>
+
+<!-- Кому записать (первый бросок партии) -->
+<div id="whoOverlay" class="overlay hidden">
+  <div class="pad">
+    <div class="pad-head"><div><small>первый бросок партии</small><div class="pad-name">Кому записать?</div></div></div>
+    <div id="whoList" class="who"></div>
+    <button class="switch warn" data-who="cancel">✕ отмена</button>
+  </div>
+</div>
+
+<!-- Кубики слоем (в приложении) -->
+<div id="diceLayer" class="hidden"><iframe id="diceFrame" src="dice.html" title="Кубики"></iframe></div>
 
 <!-- Клавиатура -->
 <div id="padOverlay" class="overlay hidden">
@@ -201,6 +214,7 @@
 
 <div id="toast" class="toast hidden"></div>
 
+<script src="combi.js"></script>
 <script src="util.js"></script>
 <script src="command.js"></script>
 <script src="voice.js"></script>

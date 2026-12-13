@@ -1,0 +1,416 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Кубики</title>
+<style>
+  :root { --bg:#0f1a16; --line:#274437; --ink:#eaf3ee; --dim:#9db8ad; --gold:#f2c14e; --red:#e0574a; --ok:#3ddc84; }
+  * { box-sizing:border-box; }
+  html, body { height:100%; margin:0; }
+  body { background:var(--bg); color:var(--ink); font:14px/1.4 "Segoe UI",system-ui,sans-serif; overflow:hidden; }
+  #felt { position:absolute; left:14px; top:14px; bottom:14px; border:2px solid #3a5d4d; border-radius:16px;
+          background:radial-gradient(circle at 35% 25%, #1d3329, #0d1c16 78%); perspective:1200px; overflow:hidden; }
+  .cube { position:absolute; width:92px; height:92px; left:0; top:0; transform-style:preserve-3d; cursor:pointer;
+          transition:opacity .22s; }
+  .cube.hide { opacity:0; pointer-events:none; }
+  /* в покое кубик — плоская верхняя грань, без намёка на объём */
+  .cube.flat { transform-style:flat; }
+  .f { position:absolute; width:92px; height:92px; border-radius:14px; background:#f7f4ec; border:2px solid #cbc5b2;
+       padding:11px; display:grid; grid-template-columns:repeat(3,1fr); grid-template-rows:repeat(3,1fr); gap:4px;
+       backface-visibility:hidden; box-shadow:inset 0 -6px 12px rgba(0,0,0,.10); }
+  .cube.flat .f { box-shadow:none; }
+  .cube.joker .f { border-color:var(--red); border-width:3px; }
+  .cube.pick .f { background:#ffd94a; border-color:#c99a12; }
+  .cube.pick .pip { background:#4a3406; }
+  .pip { border-radius:50%; background:#22362e; visibility:hidden; }
+  .pip.on { visibility:visible; }
+  .pip.red { background:var(--red); }
+  .side { position:absolute; right:10px; top:10px; width:340px; z-index:5; padding:10px;
+          background:rgba(13,24,20,.92); border:1px solid var(--line); border-radius:12px;
+          display:flex; flex-direction:column; gap:7px; }
+  .side h1 { font-size:16px; margin:0; }
+  .sub { color:var(--dim); font-size:12.5px; }
+  button { font:inherit; color:var(--ink); background:#1d3229; border:1px solid var(--line); border-radius:10px; padding:8px 10px; cursor:pointer; }
+  button:hover:not(:disabled) { border-color:var(--gold); }
+  button:disabled { opacity:.45; cursor:default; }
+  button.main { background:var(--gold); color:#20180a; border-color:var(--gold); font-weight:600; }
+  button.mini { padding:2px 8px; font-size:12px; border-radius:8px; }
+  .rolls { font-size:12.5px; color:var(--dim); }
+  .rolls b { color:var(--ink); }
+  .hint { color:var(--gold); font-size:12.5px; }
+  .tip { font-size:11.5px; color:var(--dim); }
+  table { border-collapse:collapse; width:100%; font-size:13px; }
+  td, th { padding:3px 6px; border-bottom:1px solid #1e3329; text-align:left; }
+  td.v { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; font-weight:600; }
+  td.how { color:var(--dim); font-size:12px; white-space:nowrap; }
+  tr.taken td { color:#5c7268; text-decoration:line-through; }
+  tr.taken button { display:none; }
+  tr.warn td { background:rgba(242,193,78,.14); color:#ffe08a; }
+  tr.warn td.v { color:#ffd94a; }
+  tr.hot td { background:rgba(224,87,74,.18); color:#ffb3a7; font-weight:600; }
+  tr.hot td.v { color:#ff8a72; }
+  .gap { border-top:1px dashed #3a5a4c; margin:16px 0 12px; padding-top:8px; font-size:11px; color:#8fa79b; text-align:center; }
+  button.ghost { background:#20342c; color:#cfe0d6; border:1px solid #355446; font-size:14px; padding:9px 12px; }
+  button.ghost:hover { background:#284036; }
+  .sum { margin-top:4px; padding:5px 7px; background:#132019; border:1px solid var(--line); border-radius:9px; font-size:12px; color:var(--dim); }
+  .sum b { color:var(--ink); }
+  .who { color:var(--ok); }
+</style>
+</head>
+<body>
+  <div id="felt"></div>
+
+  <div class="side">
+    <h1>⚄ Кубики</h1>
+    <div class="sub" id="who">бросок игрока: —</div>
+    <button class="main" id="rollSel">Бросить выбранные</button>
+    <div class="gap">осторожно: ниже — полный переброс</div>
+    <button class="ghost" id="rollAll">Бросить все кубики</button>
+    <div class="rolls">бросок <b id="throw">—</b> из 3 · очков ×2 <b id="dbl">нет</b> · выбрано: <b id="npick">0</b></div>
+    <div class="rolls hint" id="hint">Нажми «Бросить все кубики».</div>
+    <div class="tip">Красная рамка — джокер: джокером является только его единица. Жёлтый кубик выбран на переброс. Жёлтая строка списка — нужна в первой незаполненной колонке (когда в ней осталось не больше 3 клеток), красная — закрывает строку, это последняя клетка перед премией.</div>
+    <table><thead><tr><th>строка</th><th class="how">из каких</th><th class="v">очки</th><th></th></tr></thead><tbody id="rows"></tbody></table>
+    <div class="sum" id="sum">—</div>
+  </div>
+
+<script src="combi.js"></script>
+<script>
+const JOKER = 4;
+const S = 92, DEG = Math.PI / 180;
+const R = S / Math.SQRT2;      // радиус качения кубика: 90° на перекат через ребро
+const ROLL_A = 0.07;           // постоянное замедление (px за кадр²), подобрано под ~1 с до стены
+const PIPS = { 1:[4], 2:[0,8], 3:[0,4,8], 4:[0,2,6,8], 5:[0,2,4,6,8], 6:[0,2,3,5,6,8] };
+const SHOW = { 1:[0,0], 6:[0,180], 3:[0,-90], 4:[0,90], 2:[-90,0], 5:[90,0] };
+const H = S / 2;
+const FACE_TF = {
+  1:'translateZ(' + H + 'px)', 6:'rotateY(180deg) translateZ(' + H + 'px)',
+  3:'rotateY(90deg) translateZ(' + H + 'px)', 4:'rotateY(-90deg) translateZ(' + H + 'px)',
+  2:'rotateX(90deg) translateZ(' + H + 'px)', 5:'rotateX(-90deg) translateZ(' + H + 'px)'
+};
+
+/* ---------- поворот матрицей: кубик катится, а не крутится на месте ---------- */
+const mm = (A, B) => { const C = new Array(9).fill(0); for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) { let s = 0; for (let k = 0; k < 3; k++) s += A[r * 3 + k] * B[k * 3 + c]; C[r * 3 + c] = s; } return C; };
+const rX = a => { const c = Math.cos(a), s = Math.sin(a); return [1,0,0, 0,c,-s, 0,s,c]; };
+const rY = a => { const c = Math.cos(a), s = Math.sin(a); return [c,0,s, 0,1,0, -s,0,c]; };
+const invT = m => [m[0],m[3],m[6], m[1],m[4],m[7], m[2],m[5],m[8]];
+function rAxis(a, ang) {
+  const [x,y,z] = a, c = Math.cos(ang), s = Math.sin(ang), C = 1 - c;
+  return [ c+x*x*C, x*y*C-z*s, x*z*C+y*s, y*x*C+z*s, c+y*y*C, y*z*C-x*s, z*x*C-y*s, z*y*C+x*s, c+z*z*C ];
+}
+function axisAngle(m) {
+  const ang = Math.acos(Math.max(-1, Math.min(1, (m[0] + m[4] + m[8] - 1) / 2)));
+  if (Math.abs(ang) < 1e-5) return { a:[0,1,0], ang:0 };
+  const sn = Math.sin(ang);
+  const ax = [(m[7]-m[5])/(2*sn), (m[2]-m[6])/(2*sn), (m[3]-m[1])/(2*sn)];
+  const len = Math.hypot(ax[0], ax[1], ax[2]) || 1;
+  return { a:[ax[0]/len, ax[1]/len, ax[2]/len], ang };
+}
+const targetMat = v => mm(rX(SHOW[v][0] * DEG), rY(SHOW[v][1] * DEG));
+const cssMat = m => 'matrix3d(' + [m[0],m[3],m[6],0, m[1],m[4],m[7],0, m[2],m[5],m[8],0, 0,0,0,1].join(',') + ')';
+
+let dice = [1, 1, 1, 1, 1];
+let picked = [false, false, false, false, false];
+let throwNo = 0, taken = {}, urgent = {}, last = {}, turn = null, series = '', phase = 'idle', enterT = 0;
+const $ = (id) => document.getElementById(id);
+const felt = $('felt');
+const objs = [];
+
+function lay() {
+  const w = Math.max(240, window.innerWidth - 372 - 28);
+  const h = Math.max(240, window.innerHeight - 28);
+  felt.style.width = w + 'px';
+  felt.style.height = h + 'px';
+  return { w: w - S, h: h - S };
+}
+function dockSpots() { const out = []; for (let i = 0; i < 5; i++) out.push({ x: 12 + i * (S + 12), y: 12 }); return out; }
+
+function pipsHtml(v, joker) {
+  let h = '';
+  for (let k = 0; k < 9; k++) h += '<i class="pip' + (PIPS[v].includes(k) ? ' on' : '') + (joker && v === 1 && k === 4 ? ' red' : '') + '"></i>';
+  return h;
+}
+
+function build() {
+  const f = lay();
+  for (let i = 0; i < 5; i++) {
+    const c = document.createElement('div');
+    c.className = 'cube' + (i === JOKER ? ' joker' : '');
+    const faces = {};
+    for (let v = 1; v <= 6; v++) {
+      const d = document.createElement('div');
+      d.className = 'f';
+      d.style.transform = FACE_TF[v];
+      d.innerHTML = pipsHtml(v, i === JOKER);
+      c.appendChild(d);
+      faces[v] = d;
+    }
+    c.onclick = () => toggle(i);
+    felt.appendChild(c);
+    objs.push({ el:c, faces, x: 30 + i * (S + 26), y: f.h * 0.4, vx:0, vy:0, m: targetMat(1), docked:false, slot:i, settled:false });
+    showFlat(i);
+  }
+  sync();
+}
+
+// покой: видна только верхняя грань, никакого объёма
+function showFlat(i) {
+  const o = objs[i];
+  o.el.classList.add('flat');
+  for (let v = 1; v <= 6; v++) {
+    const face = o.faces[v];
+    if (v === dice[i]) { face.style.display = 'grid'; face.style.transform = 'none'; }   // грань лежит плоско
+    else { face.style.display = 'none'; face.style.transform = FACE_TF[v]; }              // иначе сплющенная грань схлопнется в линию
+  }
+  o.el.style.transform = 'translate3d(' + Math.round(o.x) + 'px,' + Math.round(o.y) + 'px,0)';
+}
+function to3d(i) {
+  const o = objs[i];
+  o.el.classList.remove('flat');
+  for (let v = 1; v <= 6; v++) { o.faces[v].style.display = 'grid'; o.faces[v].style.transform = FACE_TF[v]; }
+}
+
+function toggle(i) {
+  if (phase !== 'idle' || !throwNo) return;
+  picked[i] = !picked[i];
+  sync();
+}
+
+/* ---------- хореография: гаснут → ряд по номиналу → выкат слева ---------- */
+function startRoll(willRoll) {
+  if (phase !== 'idle') return;
+  if (throwNo >= 3) { $('hint').textContent = 'Три броска сыграны — записывай комбинацию.'; return; }
+  phase = 'vanish';
+  const keep = [], go = [];
+  objs.forEach((o, i) => { (willRoll(i) ? go : keep).push(i); });
+
+  go.forEach(i => { objs[i].el.classList.add('hide'); });
+  keep.sort((a, b) => (dice[a] - dice[b]) || (a - b));
+  const sp = dockSpots();
+  keep.forEach((i, k) => { const o = objs[i]; o.docked = true; o.slot = k; o.dx = sp[k].x; o.dy = sp[k].y; });
+
+  setTimeout(() => {
+    const f = lay();
+    dice = dice.map((v, i) => willRoll(i) ? 1 + Math.floor(Math.random() * 6) : v);
+    // все кубики стартуют из одной точки — как из горсти — и расходятся веером
+    const ox = -(S * 0.55), oy = f.h * 0.5;
+    const base = (f.w + S) / 60 + 30 * ROLL_A;             // ~1 секунда до правой стены по центру
+    go.forEach((i, k) => {
+      const o = objs[i];
+      o.m = targetMat(dice[i]);
+      to3d(i);
+      const spread = go.length > 1 ? -36 + k * (72 / (go.length - 1)) : 0;
+      const ang = (spread + (Math.random() - 0.5) * 9) * DEG;
+      const v = base * (0.94 + Math.random() * 0.12);
+      o.x = ox + Math.cos(ang) * (k * 9);
+      o.y = oy + Math.sin(ang) * (k * 9);
+      o.vx = Math.cos(ang) * v;
+      o.vy = Math.sin(ang) * v;
+      o.docked = false; o.settled = false; o.entered = false;
+      o.el.classList.remove('hide');
+    });
+    enterT = 0;
+    phase = go.length ? 'enter' : 'settle';
+    if (!go.length) finish();
+  }, 620);
+}
+
+function finish() {
+  throwNo++;
+  picked = [false, false, false, false, false];
+  phase = 'idle';
+  $('hint').textContent = throwNo >= 3 ? 'Третий бросок: выбирай комбинацию.' : 'Отметь кубики для переброса и нажми «Бросить выбранные».';
+  render();
+}
+
+function step() {
+  const f = lay();
+  for (let i = 0; i < objs.length; i++) {
+    const a = objs[i];
+    if (a.docked) {
+      const t = (a.dx !== undefined) ? { x:a.dx, y:a.dy } : dockSpots()[a.slot];
+      a.x += (t.x - a.x) * 0.14; a.y += (t.y - a.y) * 0.14;
+      if (Math.abs(t.x - a.x) < 0.6) a.x = t.x;
+      if (Math.abs(t.y - a.y) < 0.6) a.y = t.y;
+      a.vx = a.vy = 0;
+    } else {
+      a.x += a.vx; a.y += a.vy;
+      if (!a.entered && a.x >= 0 && a.x <= f.w) a.entered = true;   // въезжает с края — стенки его не отбивают
+      if (a.entered && a.x < 0) { a.x = 0; a.vx = -a.vx * 0.5; }
+      if (a.entered && a.x > f.w) { a.x = f.w; a.vx = -a.vx * 0.6; }   // правая стена: упругий отскок, потом остановка у середины
+      if (a.y < 0) { a.y = 0; a.vy = -a.vy * 0.5; }
+      if (a.y > f.h) { a.y = f.h; a.vy = -a.vy * 0.5; }
+      const sp0 = Math.hypot(a.vx, a.vy);                    // качение с постоянным замедлением
+      if (sp0 > 0) {                                         // (не «по льду»: модуль падает линейно,
+        const ns = Math.max(0, sp0 - ROLL_A);                //  направление не меняется само собой)
+        if (ns === 0) { a.vx = 0; a.vy = 0; } else { a.vx *= ns / sp0; a.vy *= ns / sp0; }
+      }
+      for (let j = 0; j < objs.length; j++) {
+        if (j === i) continue;
+        const c = objs[j];
+        const dx = c.x - a.x, dy = c.y - a.y, need = S + 6;   // кубик — квадрат, поэтому проверяем и расталкиваем по осям
+        const ox = need - Math.abs(dx), oy = need - Math.abs(dy);
+        if (!(ox > 0 && oy > 0)) continue;
+        let nx, ny, overlap;
+        if (ox < oy) { nx = dx < 0 ? -1 : 1; ny = 0; overlap = ox; }
+        else { nx = 0; ny = dy < 0 ? -1 : 1; overlap = oy; }
+        if (c.docked) {                                  // кубик, оставленный в ряду — твёрдое тело
+          a.x -= nx * overlap; a.y -= ny * overlap;
+          const vn = a.vx * nx + a.vy * ny;              // если движемся к нему — зеркально отражаем
+          if (vn > 0) {                                  // нормальную составляющую, модуль скорости тот же
+            const keep = Math.hypot(a.vx, a.vy);
+            a.vx -= 2 * vn * nx; a.vy -= 2 * vn * ny;
+            const now = Math.hypot(a.vx, a.vy) || 1;
+            a.vx *= keep / now; a.vy *= keep / now;
+          }
+          continue;
+        }
+        if (j < i) continue;                             // пару «движущийся–движущийся» считаем один раз
+        a.x -= nx * overlap / 2; a.y -= ny * overlap / 2;
+        c.x += nx * overlap / 2; c.y += ny * overlap / 2;
+        const va = a.vx * nx + a.vy * ny, vc = c.vx * nx + c.vy * ny;
+        if (va - vc > 0) {                               // обмен нормальными составляющими, скорости по модулю те же
+          const d = va - vc;
+          const sa = Math.hypot(a.vx, a.vy), sc = Math.hypot(c.vx, c.vy);
+          a.vx -= nx * d; a.vy -= ny * d;
+          c.vx += nx * d; c.vy += ny * d;
+          const na = Math.hypot(a.vx, a.vy) || 1, nc = Math.hypot(c.vx, c.vy) || 1;
+          a.vx *= sa / na; a.vy *= sa / na;
+          c.vx *= sc / nc; c.vy *= sc / nc;
+        }
+      }
+    }
+    const speed = Math.hypot(a.vx, a.vy);
+    if (speed > 0.05) {                                  // качение: ось перпендикулярна движению
+      a.m = mm(rAxis([a.vy / speed, -a.vx / speed, 0], speed / R * (a.entered ? 1 : 1.18)), a.m);
+      if (speed < 2.6) {                                 // на малой скорости нужная грань уже накатывается
+        const C2 = mm(targetMat(dice[i]), invT(a.m));
+        const aa2 = axisAngle(C2);
+        if (aa2.ang > 1 * DEG) a.m = mm(rAxis(aa2.a, aa2.ang * 0.14), a.m);
+      }
+      if (a.settled) { a.settled = false; to3d(i); }
+    } else if (!a.settled) {
+      const C = mm(targetMat(dice[i]), invT(a.m));
+      const aa = axisAngle(C);
+      a.m = mm(rAxis(aa.a, aa.ang * 0.25), a.m);
+      if (Math.abs(aa.ang) < 3 * DEG) {                  // встал: показываем только верхнюю грань
+        a.m = targetMat(dice[i]);
+        a.settled = true;
+        showFlat(i);
+      }
+    }
+    if (!a.settled) {
+      a.el.style.transform = 'translate3d(' + Math.round(a.x) + 'px,' + Math.round(a.y) + 'px,0) ' + cssMat(a.m);
+    } else {
+      a.el.style.transform = 'translate3d(' + Math.round(a.x) + 'px,' + Math.round(a.y) + 'px,0)';
+    }
+  }
+  if (phase === 'enter') {
+    enterT++;
+    const moving = objs.some(o => !o.docked && (Math.hypot(o.vx, o.vy) > 0.05 || !o.settled));
+    const dockMoving = objs.some(o => o.docked && (Math.abs(o.x - (o.dx !== undefined ? o.dx : dockSpots()[o.slot].x)) > 1 || Math.abs(o.y - (o.dy !== undefined ? o.dy : dockSpots()[o.slot].y)) > 1));
+    if ((!moving && !dockMoving) || enterT > 400) {
+      objs.forEach(o => { if (!o.docked) { o.entered = true; if (o.x < 0) o.x = 8; if (o.x > f.w) o.x = f.w - 8; } });
+      phase = 'settle';
+    }
+  } else if (phase === 'settle') finish();
+  requestAnimationFrame(step);
+}
+
+/* ---------- список комбинаций ---------- */
+function render() {
+  const list = Combi.list(dice, JOKER, throwNo === 1);
+  const body = $('rows');
+  body.innerHTML = '';
+  list.forEach(c => {
+    const tr = document.createElement('tr');
+    tr.className = taken[c.rid] ? 'taken' : (last[c.rid] ? 'hot' : (urgent[c.rid] ? 'warn' : ''));
+    const t1 = document.createElement('td'); t1.textContent = c.name;
+    const t2 = document.createElement('td'); t2.className = 'how'; t2.textContent = c.how || '';
+    const t3 = document.createElement('td'); t3.className = 'v'; t3.textContent = c.isX ? 'X' : c.value;
+    const t4 = document.createElement('td'); t4.className = 'v';
+    if (!taken[c.rid]) {
+      const b = document.createElement('button');
+      b.className = 'mini'; b.textContent = 'записать'; b.onclick = () => send(c);
+      t4.appendChild(b);
+    }
+    tr.append(t1, t2, t3, t4);
+    body.appendChild(tr);
+  });
+  $('sum').innerHTML = 'сумма всех кубиков <b>' + Combi.sum(dice) + '</b> · джокер = <b>' + dice[JOKER] + '</b>' +
+    (Combi.isWild(dice, JOKER) ? ' · единица джокера сейчас любая' : '') +
+    (throwNo === 1 ? ' · первый бросок: очки удвоены, кроме «шанса»' : '');
+  sync();
+}
+
+function sync() {
+  objs.forEach((o, i) => o.el.classList.toggle('pick', picked[i]));
+  $('throw').textContent = throwNo || '—';
+  $('dbl').textContent = throwNo === 1 ? 'да' : 'нет';
+  $('npick').textContent = picked.filter(Boolean).length;
+  $('rollSel').disabled = phase !== 'idle' || !throwNo || throwNo >= 3 || !picked.some(Boolean);
+  $('rollAll').disabled = phase !== 'idle' || throwNo >= 3;
+  $('who').innerHTML = turn ? ('бросок игрока: <span class="who">' + turn.name + '</span>') : 'бросок игрока: — (спросит при записи)';
+}
+
+function newSeries() {
+  throwNo = 0; picked = [false, false, false, false, false]; phase = 'idle';
+  const f = lay();
+  objs.forEach((o, i) => {
+    o.docked = false; o.slot = i; o.dx = o.dy = undefined; o.vx = o.vy = 0; o.entered = true;
+    o.x = 30 + i * (S + 26); o.y = f.h * 0.4;
+    o.el.classList.remove('hide');
+    o.settled = true; showFlat(i);
+  });
+  $('hint').textContent = 'Новый ход: бросай все кубики.';
+  $('rows').innerHTML = ''; $('sum').textContent = '—'; sync();
+}
+
+function send(c) {
+  const msg = { type: 'dice-write', rid: c.rid, value: c.isX ? 0 : c.value, isX: !!c.isX, t: Date.now() };
+  if (window.DiceBridge) { window.DiceBridge.send(JSON.stringify(msg)); $('hint').textContent = 'Записано, ход переходит.'; return; }   // в приложении
+  if (window.parent !== window) { try { window.parent.postMessage(msg, '*'); } catch (e) { } }   // режим слоя
+  if (window.opener) { window.opener.postMessage(msg, '*'); $('hint').textContent = 'Записано, ход переходит.'; return; }
+  try { localStorage.setItem('kubiki-dice-cmd', JSON.stringify(msg)); } catch (e) { }
+  $('hint').textContent = 'Отправлено: вернись во вкладку с таблицей.';
+}
+
+function onDiceMsg(d) {
+  if (d.type === 'sync') {
+    turn = d.turn || null; taken = d.taken || {}; urgent = d.urgent || {}; last = d.last || {};
+    if (d.series !== undefined && d.series !== series) { series = d.series; newSeries(); }
+    sync();
+  }
+}
+addEventListener('message', (e) => { onDiceMsg(e.data || {}); });
+window.dicePush = (json) => { try { onDiceMsg(JSON.parse(json)); } catch (e) { } };
+if (window.DiceBridge && window.DiceBridge.askSync) { try { window.DiceBridge.askSync(); } catch (e) { } }
+
+$('rollAll').onclick = () => {
+  if (throwNo > 0 && throwNo < 3 && picked.some(Boolean) &&
+      !confirm('Перебросить ВСЕ кубики? Отмеченные и уже выпавшие значения при этом пропадут.')) return;
+  picked = [false, false, false, false, false]; startRoll(() => true);
+};
+$('rollSel').onclick = () => { const w = (i) => picked[i]; startRoll(w); };
+window.addEventListener('resize', () => { const f = lay(); objs.forEach((o, i) => { if (!o.docked) { o.x = Math.max(0, Math.min(f.w, o.x)); o.y = Math.min(f.h, o.y); } if (o.settled) showFlat(i); }); });
+
+build(); step();
+
+// В приложении страница живёт слоем внутри таблицы: свайп в любую сторону возвращает к таблице.
+if (window.DiceBridge || window.parent !== window) {
+  let sx = 0, sy = 0, st = 0;
+  addEventListener('touchstart', (e) => { const t = e.changedTouches[0]; sx = t.clientX; sy = t.clientY; st = Date.now(); }, { passive: true });
+  addEventListener('touchend', (e) => {
+    const t = e.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy;
+    if (Date.now() - st < 700 && Math.abs(dx) > 80 && Math.abs(dx) > 1.6 * Math.abs(dy)) {
+      if (window.DiceBridge) { try { window.DiceBridge.close(); } catch (err) { } } else { try { window.parent.postMessage({ type: 'dice-close' }, '*'); } catch (err) { } }
+    }
+  }, { passive: true });
+  const back = document.createElement('button');
+  back.textContent = '← таблица';
+  back.style.cssText = 'position:fixed;left:10px;bottom:10px;z-index:9;padding:10px 16px;border-radius:10px;border:1px solid #3a5a4c;background:#1b2c25;color:#cfe0d6;font-size:15px';
+  back.onclick = () => { if (window.DiceBridge) { try { window.DiceBridge.close(); } catch (err) { } } else { try { window.parent.postMessage({ type: 'dice-close' }, '*'); } catch (err) { } } };
+  document.body.appendChild(back);
+}
+</script>
+</body>
+</html>

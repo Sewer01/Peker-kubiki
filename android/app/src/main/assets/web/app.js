@@ -4,7 +4,7 @@ const $$ = (s) => Array.from(document.querySelectorAll(s));
 const key = (p, r, s) => p + '|' + r + '|' + s;
 
 // kind: 'school' — ряды 1–6 (очки = (кубиков − 3) × номер, 3 кубика = Х),
-//       'line' — комбинации, 'chance' — шанс 1 и шанс 2.
+//       'line' — комбинации, 'chance' — два ряда «Шанс», заполняются с одной комбинации.
 // pick — готовые значения для быстрого выбора (шаг 5), rows — две строки кнопок.
 const DEFAULT_ROWS = [
   { id: 'n1', name: '1', alias: ['один', 'первый', 'единицы', 'единички', 'единка'], kind: 'school', num: 1, group: 0 },
@@ -54,6 +54,7 @@ let undoStack = [];
 let serverOk = false;
 let voskReady = false;
 let stateRebuilt = false;
+let chanceRestored = false;
 let calcCache = null;
 
 /* ---------------- хранение ---------------- */
@@ -104,6 +105,20 @@ function sanitize(s) {
       def.alias.forEach(a => { if (r.alias.indexOf(a) < 0) r.alias.push(a); });  // новые слова подтягиваются в старую партию
     }
   });
+  // строк «Шанс» снова две: если сохранение успели свести к одной — возвращаем вторую
+  const chanceRows = s.rounds.filter(r => r.kind === 'chance');
+  if (chanceRows.length === 1) {
+    const only = chanceRows[0];
+    only.id = 'chance1'; only.name = 'Шанс';
+    if (s.cells) Object.keys(s.cells).forEach(k => {
+      const p = k.split('|');
+      if (p[1] === 'chance' || p[1] === 'chance2') { p[1] = 'chance1'; s.cells[p.join('|')] = s.cells[k]; delete s.cells[k]; }
+    });
+    if (s.lastInput && (s.lastInput.rid === 'chance' || s.lastInput.rid === 'chance2')) s.lastInput.rid = 'chance1';
+    const def = DEFAULT_ROWS.find(r => r.id === 'chance2');
+    if (def) s.rounds.splice(s.rounds.indexOf(only) + 1, 0, Object.assign({}, def, { alias: def.alias.slice() }));
+    chanceRestored = true;
+  }
   s.bank = s.bank || {};
   s.lastInput = (s.lastInput && s.lastInput.pid) ? s.lastInput : null;
   s.settings = Object.assign({}, DEFAULT_SETTINGS, s.settings || {});
@@ -261,7 +276,7 @@ function calc(force) {
       for (let s = 0; s < strips; s++) {
         const c = cellOf(p.id, r.id, s);
         if (!c) continue;
-        const why = (c.x && r.kind !== 'school' && S.killOnX) ? 'прокол'
+        const why = (c.x && r.kind !== 'school' && S.killOnX) ? 'отказ'
           : (!c.x && (Number(c.v) || 0) < 0 && S.killOnNegative) ? 'минус' : '';
         if (!why) continue;
         res.deadRow[p.id + '|' + r.id] = why;
@@ -512,6 +527,7 @@ function render() {
   $('#btnUndo').disabled = !(undoStack.length || state.lastInput);
   const p = state.players[0];
   $('#hintExample').textContent = p ? p.name + ', 4, минус восемь' : 'имя, поле, очки';
+  diceSync();   // сообщаем окну кубиков, кто ходит и какие строки закрыты (и после ручного ввода)
 }
 
 function sepRow(span, gold) {
@@ -525,9 +541,9 @@ function cellHtml(p, r, s, pr, last) {
   const isLast = !!c && !!last && last.pid === p.id && last.rid === r.id && last.strip === s;
   const cls = ['cell', s === 0 ? 'pstart' : '', c ? 'set' : 'empty', isX ? (r.kind === 'school' ? 'schoolx' : 'xmark') : '',
     neg ? 'neg' : '', isLast ? 'last' : ''].join(' ');
-  const txt = !c ? '' : (isX ? 'X' : c.v);
+  const txt = !c ? '' : (isX ? (r.kind === 'school' ? 'X' : '---') : c.v);   // вне школы «отказ» — длинная черта
   const label = esc(p.name) + ', ' + esc(r.name) + ', полоса ' + (s + 1) +
-    (c ? (isX ? ', икс' : ', ' + c.v) : ', пусто') + (isLast ? ', последняя — её можно править' : '');
+    (c ? (isX ? (r.kind === 'school' ? ', свои' : ', отказ') : ', ' + c.v) : ', пусто') + (isLast ? ', последняя — её можно править' : '');
   return '<td class="' + cls + '" data-p="' + p.id + '" data-r="' + r.id + '" data-s="' + s +
     '" tabindex="0" role="button" aria-label="' + label + '">' + txt + '</td>';
 }
@@ -546,7 +562,7 @@ function premiumCell(p, r, pr) {
   const tip = w && w.pid === p.id ? 'премия за первое закрытие строки: +' + w.value
     : w ? 'премию строки забрал ' + playerById(w.pid).name
       : st.neg ? 'минус в строке — премии нет'
-        : st.prokol ? 'прокол в строке — премии нет'
+        : st.prokol ? 'отказ в строке — премии нет'
           : 'заполнены не все полосы: ' + st.filled + ' из ' + N();
   return '<td class="' + cls + '" title="' + esc(tip) + '">' + txt + '</td>';
 }
@@ -569,7 +585,7 @@ function colPremiumCell(p, s, pr) {
 
 function premiumTip(p, pr) {
   const lost = pr.lost[p.id] || 0;
-  return lost ? ('линий с минусом или проколом: ' + lost) : 'сумма премий по строкам и колонкам';
+  return lost ? ('линий с минусом или отказом: ' + lost) : 'сумма премий по строкам и колонкам';
 }
 
 function rowHint(r, pr) {
@@ -642,7 +658,7 @@ function setScore(pid, rid, strip, value, source, isX) {
   if (cell) { cell.classList.add('flash'); setTimeout(() => cell.classList.remove('flash'), 800); }
   const p = playerById(pid);
   if (moved) toast('По порядку: ' + r.name + ', полоса ' + (strip + 1), true);
-  log((source ? source + ': ' : '') + p.name + ', ' + r.name + ' (полоса ' + (strip + 1) + ') = ' + (isX ? 'X' : value) +
+  log((source ? source + ': ' : '') + p.name + ', ' + r.name + ' (полоса ' + (strip + 1) + ') = ' + (isX ? (r.kind === 'school' ? 'X' : 'отказ') : value) +
     (moved ? ' — по порядку' : ''), 'ok');
   const pr = calc();
   const won = [];
@@ -652,8 +668,10 @@ function setScore(pid, rid, strip, value, source, isX) {
   if (bonusAllX) won.push('сверхпремия ' + words(bonusAllX));
   const penaltyNow = (pr.strip[pid + '|' + strip] || {}).penalty || 0;
   if (penaltyNow && penaltyNow !== penaltyBefore) won.push('штраф ' + words(Math.abs(penaltyNow)));
-  speak(p.name + ', ' + speakRow(r) + ', ' + speakValue(r, isX, value) +
-    (won.length ? '. ' + won.join(', ') : ''));
+  const said = (isX && r.kind !== 'school')
+    ? p.name + ', отказался от ' + speakRow(r)
+    : p.name + ', ' + speakRow(r) + ', ' + speakValue(r, isX, value);
+  speak(said + (won.length ? '. ' + won.join(', ') : ''));
   pauseVoice(1700);                       // следующий игрок говорит после паузы
   checkFinished(source);
   return true;
@@ -677,7 +695,7 @@ function speakValue(r, isX, value) {
     const v = Number(value) || 0;
     return (v < 0 ? 'минус ' : v > 0 ? 'плюс ' : '') + RU.toWords(Math.abs(v));
   }
-  return isX ? 'икс' : RU.toWords(Number(value) || 0);
+  return isX ? 'отказался' : RU.toWords(Number(value) || 0);
 }
 
 function checkFinished(source) {
@@ -1038,10 +1056,8 @@ function resetTotals(source) {
 let ruVoice = null;
 function speak(text) {
   if (!state.voice.tts) return;
-  if (window.AndroidBridge && window.AndroidBridge.talk) {   // в приложении на Android озвучивает сама система
-    try { window.AndroidBridge.talk(text); } catch (e) { }
-    pauseVoice(Math.min(6000, 900 + String(text).length * 55));
-    return;
+  if (window.AndroidBridge && window.AndroidBridge.talk) {   // в приложении озвучивает сам Android
+    try { window.AndroidBridge.talk(text); return; } catch (e) { }
   }
   if (!window.speechSynthesis) return;
   try {
@@ -1185,11 +1201,207 @@ function bind() {
   });
 }
 
+/* Обновление программы: показываем значок только у установленной копии (из %LOCALAPPDATA%\Programs) */
+async function checkUpdate() {
+  const b = $('#updBadge');
+  if (!b || !serverOk) return;
+  try {
+    const r = await fetch('/api/update');
+    if (!r.ok) return;
+    const u = await r.json();
+    if (!u.available || !u.installed) { b.classList.add('hidden'); return; }
+    b.classList.remove('hidden');
+    b.textContent = '⬆ обновление ' + u.version;
+    b.title = 'Сейчас стоит ' + u.current + '. Нажми, чтобы установить новую версию.';
+    b.onclick = async () => {
+      if (!confirm('Установить версию ' + u.version + '? Игра закроется и откроется сама.')) return;
+      b.textContent = '⬆ скачиваю…';
+      try {
+        const res = await fetch('/api/update', { method: 'POST' });
+        const j = await res.json();
+        b.textContent = '⬆ ' + (j.message || 'устанавливаю');
+      } catch (e) { b.textContent = '⬆ не получилось'; }
+    };
+  } catch (e) { /* интернета нет — молчим */ }
+}
+
+// ── Окно с кубиками ---------------------------------------------------------------
+// В приложении на Android второго окна нет: кубики открываются слоем поверх таблицы,
+// а переключаются между собой свайпом в любую сторону.
+const IN_APK = !!(window.AndroidBridge || window.kubikiApk);
+let diceWin = null;
+let diceCmdT = 0;
+
+// приказ «записать» может прийти двумя каналами (postMessage и хранилище) —
+// повторяющийся по времени приказ пропускаем один раз, иначе ход уходит на два игрока
+function diceAccept(d) {
+  if (!d || !d.t || d.t === diceCmdT) return;
+  diceCmdT = d.t;
+  diceWrite(d);
+}
+
+function rowFullFor(pid, rid) {
+  const n = state.settings.strips || 6;
+  for (let s = 0; s < n; s++) if (!cellOf(pid, rid, s)) return false;
+  return true;
+}
+
+// отправляем в окно: кто ходит, что у него закрыто, и что подсветить —
+// жёлтым нужное в первой незаполненной колонке (если в ней осталось не больше 3 клеток),
+// красным — комбинация, которая закрывает строку (последняя перед премией)
+function diceSync() {
+  if (!IN_APK && (!diceWin || diceWin.closed)) return;   // в приложении канал — оболочка
+  const pid = turnPlayer();
+  const taken = {}, urgent = {}, last = {};
+  const out = (rid) => (rid === 'chance1' || rid === 'chance2') ? 'chance' : rid;   // в окне «Шанс» один
+  if (pid) {
+    const rows = entryRows();
+    const n = state.settings.strips || 6;
+    const empties = {};
+    rows.forEach(r => {
+      let e = 0;
+      for (let s = 0; s < n; s++) if (!cellOf(pid, r.id, s)) e++;
+      const k = out(r.id);
+      empties[k] = (empties[k] || 0) + e;
+      if (rowFullFor(pid, r.id)) taken[k] = true;
+    });
+    Object.keys(empties).forEach(k => { if (empties[k] === 1) last[k] = true; });
+    let col = -1;
+    for (let s = 0; s < n && col < 0; s++) {
+      for (let i = 0; i < rows.length; i++) if (!cellOf(pid, rows[i].id, s)) { col = s; break; }
+    }
+    if (col >= 0) {
+      const set = {};
+      rows.forEach(r => { if (!cellOf(pid, r.id, col)) set[out(r.id)] = true; });
+      const left = Object.keys(set);
+      if (left.length <= 3) left.forEach(k => { urgent[k] = true; });   // считаем только одну колонку по порядку
+    }
+  }
+  const msg = { type: 'sync', turn: pid ? { pid, name: playerById(pid).name } : null,
+    taken, urgent, last, series: state.party + '#' + Object.keys(state.cells || {}).length };
+  if (IN_APK && window.AndroidBridge && window.AndroidBridge.pushDice) { window.AndroidBridge.pushDice(JSON.stringify(msg)); return; }
+  if (diceWin) diceWin.postMessage(msg, '*');
+}
+
+function diceOpen() {
+  if (IN_APK) {
+    if (window.AndroidBridge && window.AndroidBridge.showDice) {
+      window.AndroidBridge.showDice();
+      setTimeout(diceSync, 250);
+      return;
+    }
+    toast('Оболочка не открыла кубики', true);
+    return;
+  }
+  if (diceWin && !diceWin.closed) { diceWin.focus(); diceSync(); return; }
+  diceWin = window.open('dice.html', 'kubiki-dice', 'width=920,height=780');
+  if (!diceWin) { toast('Браузер не открыл окно — разреши всплывающие окна', true); return; }
+  setTimeout(diceSync, 800);
+}
+
+// первый бросок партии: спрашиваем, кому записать
+function diceClose() {
+  if (IN_APK && window.AndroidBridge && window.AndroidBridge.hideDice) { window.AndroidBridge.hideDice(); return; }
+  const layer = $('#diceLayer');
+  if (layer) layer.classList.add('hidden');
+  if (diceWin && diceWin.postMessage) { try { diceWin.postMessage({ type: 'dice-hidden' }, '*'); } catch (e) { } }
+}
+
+// команда пришла из страницы кубиков через оболочку
+window.diceCmd = (json) => { try { diceAccept(JSON.parse(json)); } catch (e) { } };
+
+// свайп по горизонтали в любую сторону: таблица ⇄ кубики по кругу
+function installSwipe() {
+  let x0 = 0, y0 = 0, t0 = 0, armed = false;
+  document.addEventListener('touchstart', (ev) => {
+    const layer = $('#diceLayer');
+    armed = !!layer && layer.classList.contains('hidden');   // на слое свайп ловит сам слой
+    if (!armed) return;
+    const t = ev.changedTouches[0];
+    x0 = t.clientX; y0 = t.clientY; t0 = Date.now();
+  }, { passive: true });
+  document.addEventListener('touchend', (ev) => {
+    if (!armed) return;
+    armed = false;
+    const t = ev.changedTouches[0];
+    const dx = t.clientX - x0, dy = t.clientY - y0;
+    if (Date.now() - t0 < 700 && Math.abs(dx) > 80 && Math.abs(dx) > 1.6 * Math.abs(dy)) diceOpen();
+  }, { passive: true });
+}
+
+// слой кубиков; если разметка не подхватилась — собираем его на лету
+function diceLayer() {
+  let layer = $('#diceLayer');
+  if (!layer) {
+    layer = document.createElement('div');
+    layer.id = 'diceLayer';
+    layer.innerHTML = '<iframe id="diceFrame" title="Кубики"></iframe>';
+    document.body.appendChild(layer);
+  }
+  return layer;
+}
+
+// переключение по жесту оболочки: таблица ⇄ кубики по кругу
+window.kubikiToggleDice = () => {
+  const note = (m) => { if (window.AndroidBridge && window.AndroidBridge.note) { try { window.AndroidBridge.note(m); } catch (e) { } } };
+  const layer = diceLayer();
+  const hidden = layer.classList.contains('hidden');
+  note('жест: слой скрыт=' + hidden + ' ; IN_APK=' + IN_APK);
+  if (hidden) diceOpen(); else diceClose();
+}
+
+function diceAskWho(cb) {
+  const box = $('#whoList');
+  box.innerHTML = '';
+  state.players.forEach(p => {
+    const b = document.createElement('button');
+    b.textContent = p.name;
+    b.onclick = () => { $('#whoOverlay').classList.add('hidden'); cb(p.id); };
+    box.appendChild(b);
+  });
+  $('#whoOverlay').querySelector('[data-who="cancel"]').onclick =
+    () => { $('#whoOverlay').classList.add('hidden'); log('кубики: запись отменена', 'err'); };
+  $('#whoOverlay').classList.remove('hidden');
+}
+
+function diceWrite(d) {
+  const put = (pid) => {
+    const slot = nextSlot(pid, d.rid === 'chance' ? 'chance1' : d.rid);
+    if (!slot) { toast('В этой строке всё заполнено', true); speak('в этой строке всё заполнено'); diceSync(); return; }
+    const r = roundById(slot.rid);
+    const isX = !!d.isX;
+    const value = isX ? 0 : (r && r.kind === 'school' ? d.value : Combi.snap(slot.rid, d.value));
+    setScore(pid, slot.rid, slot.strip, value, 'кубики', isX);
+    diceSync();
+  };
+  const pid = turnPlayer();
+  if (!pid) { diceAskWho(put); return; }
+  put(pid);
+}
+
+function initDice() {
+  const b = $('#btnDice');
+  if (b) b.onclick = diceOpen;
+  // свайп ловит оболочка (GestureDetector): страничный слушатель удваивал переключение
+  window.addEventListener('message', (e) => {
+    const d = e.data || {};
+    if (d.type === 'dice-write') diceAccept(d);
+    else if (d.type === 'dice-reset') diceSync();
+    else if (d.type === 'dice-close') diceClose();
+  });
+  // тот же канал, если окно открыто отдельной вкладкой (без opener)
+  window.addEventListener('storage', (e) => {
+    if (e.key !== 'kubiki-dice-cmd' || !e.newValue) return;
+    try { diceAccept(JSON.parse(e.newValue)); } catch (err) { }
+  });
+}
+
 async function boot() {
   await load();
-  buildChips(); bind(); render(); renderSettings();
+  buildChips(); bind(); render(); renderSettings(); initDice();
   $('#chkTts').checked = state.voice.tts !== false;
   $('#chkWake').checked = state.voice.wake !== false;
+  setTimeout(() => { checkUpdate(); }, 4000);
   Voice.init({
     text: (t) => {
       $('#heardText').textContent = t;
@@ -1208,6 +1420,7 @@ async function boot() {
   paintEngine(Voice.info());
   if (serverOk) setInterval(() => fetch('/api/ping').catch(() => { }), 4000);
   if (!serverOk) toast('Программа запущена не через свой файл: офлайн-голос и сохранение в файл недоступны', true);
+  else if (chanceRestored) toast('Строк «Шанс» снова две — вторая пустая, заполни её заново');
   else if (stateRebuilt) toast('Сетка изменилась: теперь по 6 полос на строку — старая партия очищена, имена игроков остались');
   if (window.speechSynthesis) speechSynthesis.getVoices();
 }
