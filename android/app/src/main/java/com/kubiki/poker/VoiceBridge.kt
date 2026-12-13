@@ -55,21 +55,36 @@ class VoiceBridge(private val activity: MainActivity) : RecognitionListener {
 
     fun start(grammar: String) {
         stopQuiet()
-        val dir = modelDir(activity)
-        if (dir == null) { fail("Модель распознавания не найдена в установочном пакете") ; return }
-        try {
-            if (model == null) model = Model(dir.absolutePath)
-            val rec = Recognizer(model!!, 16000.0f)
-            if (grammar.isNotBlank()) rec.setGrammar(grammar)
-            recognizer = rec
-            val s = SpeechService(rec, 16000.0f)
-            service = s
-            s.startListening(this)
-            send("onState", "true")
-        } catch (e: Exception) {
-            Log.e("PokerKubiki", "не удалось начать слушать: " + e.message)
-            fail(e.message ?: "микрофон недоступен")
-        }
+        // Модель грузится секунды, а при первом запуске ещё распаковывается — не вешаем на это экран
+        send("onNote", org.json.JSONObject.quote("готовлю распознавание…"))
+        Thread {
+            val dir = modelDir(activity)
+            if (dir == null) {
+                Log.e("PokerKubiki", "модель не найдена")
+                send("onState", "false")
+                fail("модель распознавания не найдена в установочном пакете")
+                return@Thread
+            }
+            try {
+                if (model == null) {
+                    val t0 = System.currentTimeMillis()
+                    model = Model(dir.absolutePath)
+                    Log.i("PokerKubiki", "модель загружена за " + (System.currentTimeMillis() - t0) + " мс")
+                }
+                val rec = Recognizer(model!!, 16000.0f)
+                if (grammar.isNotBlank()) rec.setGrammar(grammar)
+                recognizer = rec
+                val s = SpeechService(rec, 16000.0f)
+                service = s
+                val started = s.startListening(this)
+                Log.i("PokerKubiki", "слушание запущено: " + started)
+                send("onState", "true")
+            } catch (e: Exception) {
+                Log.e("PokerKubiki", "не удалось начать слушать: " + e.message)
+                send("onState", "false")
+                fail(e.message ?: "микрофон недоступен")
+            }
+        }.start()
     }
 
     fun stop() {
@@ -85,14 +100,22 @@ class VoiceBridge(private val activity: MainActivity) : RecognitionListener {
         recognizer = null
     }
 
-    /** Vosk отдаёт JSON со словами; собираем их в одну строку. */
+    /**
+ * Vosk отдаёт JSON: итог фразы — в поле result (список слов), недоговорённое — в partial,
+ * а при пустой грамматике может прийти text. Раньше partial не разбирался, и экран
+ * не показывал ничего, пока фраза не закончится.
+ */
     private fun words(json: String): String {
         return try {
             val o = JSONObject(json)
+            val partial = o.optString("partial")
+            if (partial.isNotBlank()) return partial.trim()
+            val text = o.optString("text")
+            if (text.isNotBlank()) return text.trim()
             val arr = o.optJSONArray("result") ?: o.optJSONArray("alternatives") ?: return ""
             val sb = StringBuilder()
             for (i in 0 until arr.length()) sb.append(arr.getJSONObject(i).optString("word")).append(' ')
-            sb.toString().trim().lowercase()
+            sb.toString().trim()
         } catch (e: Exception) { "" }
     }
 
@@ -103,16 +126,18 @@ class VoiceBridge(private val activity: MainActivity) : RecognitionListener {
     private fun fail(msg: String) { send("onError", JSONObject.quote(msg)) }
 
     override fun onPartialResult(text: String) {
+        Log.d("PokerKubiki", "частично: " + text)
         val t = words(text)
         if (t.isNotEmpty()) send("onPartial", JSONObject.quote(t))
     }
 
     override fun onResult(text: String) {
+        Log.i("PokerKubiki", "фраза: " + text)
         val t = words(text)
         if (t.isNotEmpty()) send("onText", JSONObject.quote(t))
     }
 
-    override fun onFinalResult(text: String) { }
-    override fun onTimeout() { }
-    override fun onError(e: Exception) { fail(e.message ?: "ошибка распознавания") }
+    override fun onFinalResult(text: String) { Log.i("PokerKubiki", "итог: " + text) }
+    override fun onTimeout() { Log.d("PokerKubiki", "таймаут тишины") }
+    override fun onError(e: Exception) { Log.e("PokerKubiki", "ошибка: " + e.message); fail(e.message ?: "ошибка распознавания") }
 }

@@ -142,7 +142,8 @@ const Voice = (() => {
   function startApk(why) {
     window.AndroidVoice = {
       onModel: (ok) => setState(ok ? (why || 'слушаю') : 'в приложении не нашлось модели распознавания'),
-      onState: () => { },
+      onState: (on) => { if (on) setState('слушаю'); },
+      onNote: (m) => setState(m || ''),
       onPartial: (t) => { if (t) cb.partial(t); },
       onText: (t) => { const s = (t || '').trim(); if (s) cb.text(s); },
       onError: (m) => setState(m || 'микрофон недоступен')
