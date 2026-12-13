@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><title>Проверка подсветки</title>
+<style>body{font:14px/1.5 monospace;background:#101a16;color:#eaf3ee;padding:16px}.ok{color:#3ddc84}.bad{color:#ff8a72}</style>
+</head><body><h2>Подсветка комбинаций: проверка настоящего кода отправки</h2><pre id="o">…</pre><script>let sent = null;
+const diceWin = { closed: false, postMessage: (m) => { sent = m; } };
+let state, ROWS, CELLS;
+function turnPlayer() { return 'p1'; }
+function entryRows() { return ROWS; }
+function rowFullFor(pid, rid) { for (let s = 0; s < (state.settings.strips || 6); s++) if (!cellOf(pid, rid, s)) return false; return true; }
+function cellOf(pid, rid, s) { return CELLS[pid + '|' + rid + '|' + s] || null; }
+function playerById(pid) { return { name: 'тест' }; }
+function mkRows() {
+  const r = [];
+  for (let n = 1; n <= 6; n++) r.push({ id: 'n' + n, kind: 'school' });
+  ['para','trip','kare','twopair','full','small','big'].forEach(id => r.push({ id, kind: 'line' }));
+  r.push({ id: 'chance1', kind: 'chance' }); r.push({ id: 'chance2', kind: 'chance' });
+  r.push({ id: 'poker', kind: 'line' });
+  return r;
+}
+function board(fill) {                       // fill[i] — сколько полос заполнено у i-й строки
+  ROWS = mkRows(); CELLS = {}; state = { settings: { strips: 6 }, party: 1, cells: {} };
+  ROWS.forEach((r, ri) => { for (let s = 0; s < fill[ri]; s++) CELLS['p1|' + r.id + '|' + s] = { v: 1 }; });
+}
+function emptyAll() { ROWS = mkRows(); CELLS = {}; state = { settings: { strips: 6 }, party: 1, cells: {} }; ROWS.forEach(r => { for (let s = 0; s < 6; s++) CELLS['p1|' + r.id + '|' + s] = { v: 1 }; }); }
+function clear(rid, strips) { strips.forEach(s => { delete CELLS['p1|' + rid + '|' + s]; }); }
+const keys = (o) => Object.keys(o).sort().join(',') || '—';
+const o = [];
+function check(label, expUrgent, expLast) {
+  sent = null; diceSync();
+  const u = keys(sent.urgent), l = keys(sent.last);
+  o.push((u === expUrgent && l === expLast ? 'ok  ' : 'НЕ ТАК ') + label + '\n      жёлтые: ' + u + ' (ожидалось ' + expUrgent + ') · красные: ' + l + ' (ожидалось ' + expLast + ')');
+}
+function diceSync() {
+  if (!diceWin || diceWin.closed) return;
+  const pid = turnPlayer();
+  const taken = {}, urgent = {}, last = {};
+  const out = (rid) => (rid === 'chance1' || rid === 'chance2') ? 'chance' : rid;   // в окне «Шанс» один
+  if (pid) {
+    const rows = entryRows();
+    const n = state.settings.strips || 6;
+    const empties = {};
+    rows.forEach(r => {
+      let e = 0;
+      for (let s = 0; s < n; s++) if (!cellOf(pid, r.id, s)) e++;
+      const k = out(r.id);
+      empties[k] = (empties[k] || 0) + e;
+      if (rowFullFor(pid, r.id)) taken[k] = true;
+    });
+    Object.keys(empties).forEach(k => { if (empties[k] === 1) last[k] = true; });
+    let col = -1;
+    for (let s = 0; s < n && col < 0; s++) {
+      for (let i = 0; i < rows.length; i++) if (!cellOf(pid, rows[i].id, s)) { col = s; break; }
+    }
+    if (col >= 0) {
+      const set = {};
+      rows.forEach(r => { if (!cellOf(pid, r.id, col)) set[out(r.id)] = true; });
+      const left = Object.keys(set);
+      if (left.length <= 3) left.forEach(k => { urgent[k] = true; });   // считаем только одну колонку по порядку
+    }
+  }
+  diceWin.postMessage({ type: 'sync', turn: pid ? { pid, name: playerById(pid).name } : null,
+    taken, urgent, last, series: state.party + '#' + Object.keys(state.cells || {}).length }, '*');
+}
+// 1) пустая таблица: в первой колонке пустых 16 — подсвечивать нечего
+board(Array(16).fill(0));
+check('пустая таблица', '—', '—');
+// 2) колонка 1 закрыта у всех; во второй колонке пусты только Пара и Покер (2 из 16)
+board([2,2,2,2,2,2, 1,2,2,2,2,2,2, 2,2, 1]);
+check('в колонке 2 осталось 2 клетки → обе жёлтые', 'para,poker', '—');
+// 3) заполнено всё, кроме последней клетки «Пара»
+emptyAll(); clear('para', [5]);
+check('«Пара» закрывается последней клеткой → жёлтая и красная', 'para', 'para');
+// 4) единицы пусты целиком, у шанса 3 пустые клетки (2 + 1) — вместе одна строка «Шанс»
+emptyAll(); clear('n1', [0,1,2,3,4,5]); clear('chance1', [4,5]); clear('chance2', [5]);
+check('шанс = одна строка: 3 пустые, «последней» нет; колонка 1 → единицы', 'n1', '—');
+// 5) колонка 1: пустыTrip (вся строка), Каре и Покер (по последней клетке)
+emptyAll(); clear('trip', [0,1,2,3,4,5]); clear('kare', [0]); clear('poker', [0]);
+check('три пустые в колонке 1, у Каре и Покера последняя клетка', 'kare,poker,trip', 'kare,poker');
+// 6) в колонке 1 четыре пустые строки — порог 3 превышен, жёлтых нет
+emptyAll(); clear('n1', [0]); clear('para', [0]); clear('trip', [0]); clear('poker', [0]);
+check('четыре пустые в колонке: жёлтых нет (порог 3 превышен), но каждая из строк закрывается → красные', '—', 'n1,para,poker,trip');
+document.getElementById('o').textContent = o.join('\n');</script></body></html>

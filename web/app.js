@@ -1239,14 +1239,39 @@ function rowFullFor(pid, rid) {
   return true;
 }
 
-// отправляем в окно, кто ходит и какие строки у него уже закрыты
+// отправляем в окно: кто ходит, что у него закрыто, и что подсветить —
+// жёлтым нужное в первой незаполненной колонке (если в ней осталось не больше 3 клеток),
+// красным — комбинация, которая закрывает строку (последняя перед премией)
 function diceSync() {
   if (!diceWin || diceWin.closed) return;
   const pid = turnPlayer();
-  const taken = {};
-  if (pid) entryRows().forEach(r => { if (rowFullFor(pid, r.id)) taken[r.id] = true; });
-  diceWin.postMessage({ type: 'sync', turn: pid ? { pid, name: playerById(pid).name } : null, taken,
-    series: state.party + '#' + Object.keys(state.cells || {}).length }, '*');
+  const taken = {}, urgent = {}, last = {};
+  const out = (rid) => (rid === 'chance1' || rid === 'chance2') ? 'chance' : rid;   // в окне «Шанс» один
+  if (pid) {
+    const rows = entryRows();
+    const n = state.settings.strips || 6;
+    const empties = {};
+    rows.forEach(r => {
+      let e = 0;
+      for (let s = 0; s < n; s++) if (!cellOf(pid, r.id, s)) e++;
+      const k = out(r.id);
+      empties[k] = (empties[k] || 0) + e;
+      if (rowFullFor(pid, r.id)) taken[k] = true;
+    });
+    Object.keys(empties).forEach(k => { if (empties[k] === 1) last[k] = true; });
+    let col = -1;
+    for (let s = 0; s < n && col < 0; s++) {
+      for (let i = 0; i < rows.length; i++) if (!cellOf(pid, rows[i].id, s)) { col = s; break; }
+    }
+    if (col >= 0) {
+      const set = {};
+      rows.forEach(r => { if (!cellOf(pid, r.id, col)) set[out(r.id)] = true; });
+      const left = Object.keys(set);
+      if (left.length <= 3) left.forEach(k => { urgent[k] = true; });   // считаем только одну колонку по порядку
+    }
+  }
+  diceWin.postMessage({ type: 'sync', turn: pid ? { pid, name: playerById(pid).name } : null,
+    taken, urgent, last, series: state.party + '#' + Object.keys(state.cells || {}).length }, '*');
 }
 
 function diceOpen() {

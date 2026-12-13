@@ -45,6 +45,10 @@
   td.how { color:var(--dim); font-size:12px; white-space:nowrap; }
   tr.taken td { color:#5c7268; text-decoration:line-through; }
   tr.taken button { display:none; }
+  tr.warn td { background:rgba(242,193,78,.14); color:#ffe08a; }
+  tr.warn td.v { color:#ffd94a; }
+  tr.hot td { background:rgba(224,87,74,.18); color:#ffb3a7; font-weight:600; }
+  tr.hot td.v { color:#ff8a72; }
   .sum { margin-top:4px; padding:5px 7px; background:#132019; border:1px solid var(--line); border-radius:9px; font-size:12px; color:var(--dim); }
   .sum b { color:var(--ink); }
   .who { color:var(--ok); }
@@ -60,7 +64,7 @@
     <button id="rollSel">Бросить выбранные</button>
     <div class="rolls">бросок <b id="throw">—</b> из 3 · очков ×2 <b id="dbl">нет</b> · выбрано: <b id="npick">0</b></div>
     <div class="rolls hint" id="hint">Нажми «Бросить все кубики».</div>
-    <div class="tip">Красная рамка — джокер: джокером является только его единица. Жёлтый кубик выбран на переброс и лежит, где лежал. При броске выбранные исчезают, остальные встают в ряд слева сверху по порядку номинала, а новые выкатываются слева.</div>
+    <div class="tip">Красная рамка — джокер: джокером является только его единица. Жёлтый кубик выбран на переброс. Жёлтая строка списка — нужна в первой незаполненной колонке (когда в ней осталось не больше 3 клеток), красная — закрывает строку, это последняя клетка перед премией.</div>
     <table><thead><tr><th>строка</th><th class="how">из каких</th><th class="v">очки</th><th></th></tr></thead><tbody id="rows"></tbody></table>
     <div class="sum" id="sum">—</div>
   </div>
@@ -102,7 +106,7 @@ const cssMat = m => 'matrix3d(' + [m[0],m[3],m[6],0, m[1],m[4],m[7],0, m[2],m[5]
 
 let dice = [1, 1, 1, 1, 1];
 let picked = [false, false, false, false, false];
-let throwNo = 0, taken = {}, turn = null, series = '', phase = 'idle', enterT = 0;
+let throwNo = 0, taken = {}, urgent = {}, last = {}, turn = null, series = '', phase = 'idle', enterT = 0;
 const $ = (id) => document.getElementById(id);
 const felt = $('felt');
 const objs = [];
@@ -239,7 +243,7 @@ function step() {
       for (let j = 0; j < objs.length; j++) {
         if (j === i) continue;
         const c = objs[j];
-        const dx = c.x - a.x, dy = c.y - a.y, dist = Math.hypot(dx, dy), min = S * 0.94;
+        const dx = c.x - a.x, dy = c.y - a.y, dist = Math.hypot(dx, dy), min = S + 6;   // квадраты не должны наползать друг на друга
         if (!(dist > 0 && dist < min)) continue;
         const nx = dx / dist, ny = dy / dist, overlap = min - dist;
         if (c.docked) {                                  // кубик, оставленный в ряду — твёрдое тело
@@ -307,7 +311,7 @@ function render() {
   body.innerHTML = '';
   list.forEach(c => {
     const tr = document.createElement('tr');
-    if (taken[c.rid]) tr.className = 'taken';
+    tr.className = taken[c.rid] ? 'taken' : (last[c.rid] ? 'hot' : (urgent[c.rid] ? 'warn' : ''));
     const t1 = document.createElement('td'); t1.textContent = c.name;
     const t2 = document.createElement('td'); t2.className = 'how'; t2.textContent = c.how || '';
     const t3 = document.createElement('td'); t3.className = 'v'; t3.textContent = c.isX ? 'X' : c.value;
@@ -359,7 +363,7 @@ function send(c) {
 window.addEventListener('message', (e) => {
   const d = e.data || {};
   if (d.type === 'sync') {
-    turn = d.turn || null; taken = d.taken || {};
+    turn = d.turn || null; taken = d.taken || {}; urgent = d.urgent || {}; last = d.last || {};
     if (d.series !== undefined && d.series !== series) { series = d.series; newSeries(); }
     sync();
   }
