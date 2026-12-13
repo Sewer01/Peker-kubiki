@@ -659,8 +659,11 @@ function setScore(pid, rid, strip, value, source, isX) {
   return true;
 }
 
+// Числа в озвучке всегда словами: так понимают и системный движок, и встроенные фрагменты.
+function words(n) { return RU.toWords(Number(n) || 0); }
+
 // Школу называем по-игровому: не «пять», а «пятёрки»; вместо «икс» — «свои».
-// Числа в озвучке всегда словами: так понимают и системный движок, и встроенные фрагменты.\nfunction words(n) { return RU.toWords(Number(n) || 0); }\n\nconst SCHOOL_SAY = { 1: 'единицы', 2: 'двойки', 3: 'тройки', 4: 'четвёрки', 5: 'пятёрки', 6: 'шестёрки' };
+const SCHOOL_SAY = { 1: 'единицы', 2: 'двойки', 3: 'тройки', 4: 'четвёрки', 5: 'пятёрки', 6: 'шестёрки' };
 
 function speakRow(r) {
   const n = Number(String(r.name).trim());
