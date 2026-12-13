@@ -1,5 +1,8 @@
 package com.kubiki.poker
 
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
@@ -7,21 +10,38 @@ import android.util.Log
 import org.json.JSONObject
 import org.vosk.Model
 import org.vosk.Recognizer
-import org.vosk.android.RecognitionListener
-import org.vosk.android.SpeechService
 import java.io.File
 import java.io.FileOutputStream
+import kotlin.math.abs
 
-/** Слушает микрофон офлайн-моделью Vosk и передаёт фразы на страницу. */
-class VoiceBridge(private val activity: MainActivity) : RecognitionListener {
+/**
+ * Слушает микрофон офлайн-моделью Vosk и передаёт фразы на страницу.
+ *
+ * Захват сделан вручную, а не готовым SpeechService: тот всегда просит 16000 Гц с
+ * основного микрофона, а часть телефонов на таком режиме пишет тишину — звук формально
+ * идёт, Vosk отвечает пустыми частичными результатами, и слов не слышно никогда.
+ * Здесь перебираются источник и частота, выбирается тот, где микрофон действительно
+ * даёт сигнал, при необходимости частота понижается до 16000 Гц.
+ */
+class VoiceBridge(private val activity: MainActivity) {
 
-    private var service: SpeechService? = null
     private var recognizer: Recognizer? = null
     private var model: Model? = null
     private val ui = Handler(Looper.getMainLooper())
+    @Volatile private var paused = false
+    @Volatile private var running = false
+    private var worker: Thread? = null
 
     companion object {
         const val MODEL_DIR = "vosk-model-small-ru-0.22"
+        private const val TAG = "PokerKubiki"
+        private val SOURCES = intArrayOf(
+            MediaRecorder.AudioSource.VOICE_RECOGNITION,     // обычно лучший вариант для распознавания
+            MediaRecorder.AudioSource.MIC,
+            MediaRecorder.AudioSource.DEFAULT
+        )
+        private val RATES = intArrayOf(16000, 44100, 48000)
+        private const val TARGET = 16000
 
         /** Достает модель из assets в память приложения — один раз при первом запуске. */
         fun modelDir(ctx: Context): File? {
@@ -34,7 +54,7 @@ class VoiceBridge(private val activity: MainActivity) : RecognitionListener {
                     copyAsset(ctx, "model/" + MODEL_DIR, root)
                     marker.createNewFile()
                 } catch (e: Exception) {
-                    Log.e("PokerKubiki", "модель не распаковалась: " + e.message)
+                    Log.e(TAG, "модель не распаковалась: " + e.message)
                     return null
                 }
             }
@@ -55,61 +75,150 @@ class VoiceBridge(private val activity: MainActivity) : RecognitionListener {
 
     fun start(grammar: String) {
         stopQuiet()
-        // Модель грузится секунды, а при первом запуске ещё распаковывается — не вешаем на это экран
-        send("onNote", org.json.JSONObject.quote("готовлю распознавание…"))
+        send("onNote", JSONObject.quote("готовлю распознавание…"))
         Thread {
             val dir = modelDir(activity)
             if (dir == null) {
-                Log.e("PokerKubiki", "модель не найдена")
-                send("onState", "false")
-                fail("модель распознавания не найдена в установочном пакете")
+                Log.e(TAG, "модель не найдена")
+                send("onState", "false"); fail("модель распознавания не найдена в установочном пакете")
                 return@Thread
             }
             try {
                 if (model == null) {
                     val t0 = System.currentTimeMillis()
                     model = Model(dir.absolutePath)
-                    Log.i("PokerKubiki", "модель загружена за " + (System.currentTimeMillis() - t0) + " мс")
+                    Log.i(TAG, "модель загружена за " + (System.currentTimeMillis() - t0) + " мс")
                 }
-                val rec = Recognizer(model!!, 16000.0f)
+                val rec = Recognizer(model!!, TARGET.toFloat())
                 if (grammar.isNotBlank()) rec.setGrammar(grammar)
                 recognizer = rec
-                val s = SpeechService(rec, 16000.0f)
-                service = s
-                val started = s.startListening(this)
-                Log.i("PokerKubiki", "слушание запущено: " + started)
-                send("onState", "true")
+                running = true
+                worker = Thread { loop(rec) }.apply { isDaemon = true; start() }
             } catch (e: Exception) {
-                Log.e("PokerKubiki", "не удалось начать слушать: " + e.message)
-                send("onState", "false")
-                fail(e.message ?: "микрофон недоступен")
+                Log.e(TAG, "не удалось начать слушать: " + e.message)
+                send("onState", "false"); fail(e.message ?: "микрофон недоступен")
             }
         }.start()
     }
 
     /** На время озвучки перестаём слушать: иначе программа слышит саму себя и несёт лишнее. */
-    fun setPaused(paused: Boolean) {
-        try { service?.setPause(paused) } catch (e: Exception) { Log.w("PokerKubiki", "пауза микрофона: " + e.message) }
-    }
+    fun setPaused(paused: Boolean) { this.paused = paused }
 
-    fun stop() {
-        stopQuiet()
-        send("onState", "false")
-    }
+    fun stop() { stopQuiet(); send("onState", "false") }
 
     private fun stopQuiet() {
-        try { service?.stop() } catch (e: Exception) { }
-        try { service?.shutdown() } catch (e: Exception) { }
-        service = null
+        running = false
+        try { worker?.join(400) } catch (e: Exception) { }
+        worker = null
         try { recognizer?.close() } catch (e: Exception) { }
         recognizer = null
     }
 
-    /**
- * Vosk отдаёт JSON: итог фразы — в поле result (список слов), недоговорённое — в partial,
- * а при пустой грамматике может прийти text. Раньше partial не разбирался, и экран
- * не показывал ничего, пока фраза не закончится.
- */
+    /** Перебирает режимы микрофона и выбирает тот, где есть живой сигнал. */
+    private fun loop(rec: Recognizer) {
+        for (src in SOURCES) {
+            for (rate in RATES) {
+                if (!running) return
+                val minBuf = try {
+                    AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+                } catch (e: Exception) { continue }
+                if (minBuf <= 0) continue
+                val bufBytes = maxOf(minBuf, rate / 4 * 2)
+                val ar = try {
+                    AudioRecord(src, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufBytes)
+                } catch (e: Exception) { continue }
+                if (ar.state != AudioRecord.STATE_INITIALIZED) { try { ar.release() } catch (e: Exception) { }; continue }
+
+                val buf = ShortArray(bufBytes / 2)
+                try { ar.startRecording() } catch (e: Exception) { try { ar.release() } catch (e2: Exception) { }; continue }
+
+                // Полсекунды смотрим, есть ли в потоке хоть какой-то звук
+                var peak = 0; var ms = 0
+                while (running && ms < 700) {
+                    val n = ar.read(buf, 0, buf.size)
+                    if (n <= 0) break
+                    for (i in 0 until n) { val a = abs(buf[i].toInt()); if (a > peak) peak = a }
+                    ms += n * 1000 / rate
+                }
+                Log.i(TAG, "микрофон: источник=" + src + " частота=" + rate + " пик=" + peak)
+                if (peak < 120) {                       // тишина или мусор — пробуем следующий режим
+                    try { ar.stop() } catch (e: Exception) { }
+                    try { ar.release() } catch (e: Exception) { }
+                    continue
+                }
+                send("onState", "true")
+                feed(rec, ar, buf, rate, peak)
+                try { ar.stop() } catch (e: Exception) { }
+                try { ar.release() } catch (e: Exception) { }
+                return
+            }
+        }
+        Log.e(TAG, "не нашёлся ни один режим микрофона со звуком")
+        send("onState", "false")
+        fail("микрофон не передаёт звук — проверьте, не закрыт ли он другим приложением")
+    }
+
+    /** Основной цикл: кадры в распознаватель, частичные и итоговые фразы на страницу. */
+    private fun feed(rec: Recognizer, ar: AudioRecord, buf: ShortArray, rate: Int, startPeak: Int) {
+        var lastPartial = ""
+        var lastVoice = System.currentTimeMillis()
+        var lastPartialPoll = 0L
+        var lastLevelLog = 0L
+        var peak = 0
+        while (running) {
+            val n = ar.read(buf, 0, buf.size)
+            if (n <= 0) { if (!running) break else continue }
+            if (paused) continue
+            val pcm = if (rate == TARGET) buf.copyOfRange(0, n) else downsample(buf, n, rate)
+            for (i in pcm.indices) { val a = abs(pcm[i].toInt()); if (a > peak) peak = a }
+            rec.acceptWaveForm(pcm, pcm.size)
+            val now = System.currentTimeMillis()
+            if (peak > 1200) lastVoice = now
+            if (now - lastPartialPoll > 200) {
+                lastPartialPoll = now
+                val part = partialOf(rec)
+                if (part.isNotEmpty() && part != lastPartial) { lastPartial = part; lastVoice = now; send("onPartial", JSONObject.quote(part)) }
+            }
+            if (now - lastLevelLog > 3000) {
+                lastLevelLog = now
+                Log.i(TAG, "уровень микрофона за 3 с: пик " + peak)
+                peak = 0
+            }
+            // Тишина после фразы — забираем итог; длинная тишина без фразы — сбрасываем
+            if (now - lastVoice > 700) {
+                if (lastPartial.isNotEmpty()) {
+                    val text = resultOf(rec)
+                    if (text.isNotEmpty()) send("onText", JSONObject.quote(text))
+                    lastPartial = ""
+                } else if (now - lastVoice > 3000) {
+                    try { rec.reset() } catch (e: Exception) { }
+                }
+                lastVoice = now
+            }
+        }
+    }
+
+    /** Понижение частоты до 16000 Гц простым усреднением соседних отсчётов. */
+    private fun downsample(src: ShortArray, count: Int, rate: Int): ShortArray {
+        val ratio = rate.toDouble() / TARGET
+        val outLen = (count / ratio).toInt().coerceAtLeast(1)
+        val out = ShortArray(outLen)
+        for (i in 0 until outLen) {
+            val from = (i * ratio).toInt()
+            val to = ((i + 1) * ratio).toInt().coerceAtMost(count)
+            var sum = 0L; var cnt = 0
+            var j = from
+            while (j < to) { sum += src[j].toInt(); cnt++; j++ }
+            out[i] = (if (cnt > 0) sum / cnt else 0L).toShort()
+        }
+        return out
+    }
+
+    private fun partialOf(rec: Recognizer): String = try { words(rec.partialResult) } catch (e: Exception) { "" }
+
+    private fun resultOf(rec: Recognizer): String = try { words(rec.result) } catch (e: Exception) { "" }
+
+    /** Vosk отдаёт JSON: итог фразы — в поле result (список слов), недоговорённое — в partial. */
     private fun words(json: String): String {
         return try {
             val o = JSONObject(json)
@@ -129,20 +238,4 @@ class VoiceBridge(private val activity: MainActivity) : RecognitionListener {
     }
 
     private fun fail(msg: String) { send("onError", JSONObject.quote(msg)) }
-
-    override fun onPartialResult(text: String) {
-        Log.d("PokerKubiki", "частично: " + text)
-        val t = words(text)
-        if (t.isNotEmpty()) send("onPartial", JSONObject.quote(t))
-    }
-
-    override fun onResult(text: String) {
-        Log.i("PokerKubiki", "фраза: " + text)
-        val t = words(text)
-        if (t.isNotEmpty()) send("onText", JSONObject.quote(t))
-    }
-
-    override fun onFinalResult(text: String) { Log.i("PokerKubiki", "итог: " + text) }
-    override fun onTimeout() { Log.d("PokerKubiki", "таймаут тишины") }
-    override fun onError(e: Exception) { Log.e("PokerKubiki", "ошибка: " + e.message); fail(e.message ?: "ошибка распознавания") }
 }

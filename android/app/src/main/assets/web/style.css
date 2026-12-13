@@ -274,11 +274,11 @@ button.danger{background:#3a1f22;border-color:#6b3236;color:#ffc9c9;margin-top:a
 #upd button{background:var(--acc);color:#152019;border:0;border-radius:9px;padding:9px 14px;font-size:15px;font-weight:600}
 #upd button:disabled{opacity:.55}
 /* телефон: колонка названий уже, ячейки шире — иначе цифры не влезают */
-@media (max-width: 760px){
+@media (max-width: 1024px){
   .board{width:max-content;min-width:100%}
   .board th.rowhead{width:58px;padding:3px 4px;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .board thead th{padding:5px 4px;font-size:15px}
-  .board td.cell{min-width:56px;font-size:17px}
+  .board td.cell{width:62px;min-width:62px;font-size:17px}
   .board tr.premia th,.board tr.premia td{font-size:16px}
   .board tr.total td,.board tr.total th{font-size:16px}
   .board tr.grand td,.board tr.grand th{font-size:17px}
