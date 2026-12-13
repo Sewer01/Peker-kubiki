@@ -49,6 +49,9 @@
   tr.warn td.v { color:#ffd94a; }
   tr.hot td { background:rgba(224,87,74,.18); color:#ffb3a7; font-weight:600; }
   tr.hot td.v { color:#ff8a72; }
+  .gap { border-top:1px dashed #3a5a4c; margin:16px 0 12px; padding-top:8px; font-size:11px; color:#8fa79b; text-align:center; }
+  button.ghost { background:#20342c; color:#cfe0d6; border:1px solid #355446; font-size:14px; padding:9px 12px; }
+  button.ghost:hover { background:#284036; }
   .sum { margin-top:4px; padding:5px 7px; background:#132019; border:1px solid var(--line); border-radius:9px; font-size:12px; color:var(--dim); }
   .sum b { color:var(--ink); }
   .who { color:var(--ok); }
@@ -60,8 +63,9 @@
   <div class="side">
     <h1>⚄ Кубики</h1>
     <div class="sub" id="who">бросок игрока: —</div>
-    <button class="main" id="rollAll">Бросить все кубики</button>
-    <button id="rollSel">Бросить выбранные</button>
+    <button class="main" id="rollSel">Бросить выбранные</button>
+    <div class="gap">осторожно: ниже — полный переброс</div>
+    <button class="ghost" id="rollAll">Бросить все кубики</button>
     <div class="rolls">бросок <b id="throw">—</b> из 3 · очков ×2 <b id="dbl">нет</b> · выбрано: <b id="npick">0</b></div>
     <div class="rolls hint" id="hint">Нажми «Бросить все кубики».</div>
     <div class="tip">Красная рамка — джокер: джокером является только его единица. Жёлтый кубик выбран на переброс. Жёлтая строка списка — нужна в первой незаполненной колонке (когда в ней осталось не больше 3 клеток), красная — закрывает строку, это последняя клетка перед премией.</div>
@@ -243,9 +247,12 @@ function step() {
       for (let j = 0; j < objs.length; j++) {
         if (j === i) continue;
         const c = objs[j];
-        const dx = c.x - a.x, dy = c.y - a.y, dist = Math.hypot(dx, dy), min = S + 6;   // квадраты не должны наползать друг на друга
-        if (!(dist > 0 && dist < min)) continue;
-        const nx = dx / dist, ny = dy / dist, overlap = min - dist;
+        const dx = c.x - a.x, dy = c.y - a.y, need = S + 6;   // кубик — квадрат, поэтому проверяем и расталкиваем по осям
+        const ox = need - Math.abs(dx), oy = need - Math.abs(dy);
+        if (!(ox > 0 && oy > 0)) continue;
+        let nx, ny, overlap;
+        if (ox < oy) { nx = dx < 0 ? -1 : 1; ny = 0; overlap = ox; }
+        else { nx = 0; ny = dy < 0 ? -1 : 1; overlap = oy; }
         if (c.docked) {                                  // кубик, оставленный в ряду — твёрдое тело
           a.x -= nx * overlap; a.y -= ny * overlap;
           const vn = a.vx * nx + a.vy * ny;              // если движемся к нему — зеркально отражаем
@@ -374,7 +381,11 @@ window.addEventListener('message', (e) => {
   }
 });
 
-$('rollAll').onclick = () => { picked = [false, false, false, false, false]; startRoll(() => true); };
+$('rollAll').onclick = () => {
+  if (throwNo > 0 && throwNo < 3 && picked.some(Boolean) &&
+      !confirm('Перебросить ВСЕ кубики? Отмеченные и уже выпавшие значения при этом пропадут.')) return;
+  picked = [false, false, false, false, false]; startRoll(() => true);
+};
 $('rollSel').onclick = () => { const w = (i) => picked[i]; startRoll(w); };
 window.addEventListener('resize', () => { const f = lay(); objs.forEach((o, i) => { if (!o.docked) { o.x = Math.max(0, Math.min(f.w, o.x)); o.y = Math.min(f.h, o.y); } if (o.settled) showFlat(i); }); });
 
