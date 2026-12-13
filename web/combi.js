@@ -1,6 +1,7 @@
 // Комбинации из пяти кубиков (пятый — джокер: считается любым номиналом).
-// Правила сняты с примеров игрока: очки = сумма кубиков комбинации, на первом
-// броске всё удваивается (кроме «шанса»), результат округляется к 5.
+// Правила по примерам игрока: очки = сумма кубиков комбинации; на первом броске
+// всё удваивается (кроме «шанса»); результат округляется к 5 и подгоняется под
+// допустимые очки строки. Школа: (кубиков номинала − 3) × номер, не удваивается.
 const Combi = (() => {
   const R5 = (n) => Math.round(n / 5) * 5;
 
@@ -26,105 +27,115 @@ const Combi = (() => {
     return best;
   }
 
-  // значения для одного предположения о джокере
-  function score(rid, d) {
-    const cnt = [0, 0, 0, 0, 0, 0, 0];
-    d.forEach(v => cnt[v]++);
-    const sum = d.reduce((a, b) => a + b, 0);
-    const kinds = [];
-    for (let n = 1; n <= 6; n++) if (cnt[n] >= 2) kinds.push({ n, c: cnt[n] });
+  const at = (d, n) => { const out = []; d.forEach((v, i) => { if (v === n) out.push(i); }); return out; };
+  const kindsOf = (d) => { const k = []; for (let n = 1; n <= 6; n++) if (at(d, n).length >= 2) k.push(n); return k.sort((a, b) => b - a); };
+  const uniqOf = (d) => d.slice().sort((a, b) => a - b).filter((v, i, a) => !i || v !== a[i - 1]);
 
+  // индексы кубиков, из которых складывается комбинация (джокер встречается один раз)
+  function useOf(rid, d) {
+    if (rid[0] === 'n') return at(d, Number(rid.slice(1)));
+    if (rid === 'chance1' || rid === 'chance2') return d.map((_, i) => i);
+    const k = kindsOf(d);
+    if (rid === 'para') return k.length ? at(d, k[0]).slice(0, 2) : [];
+    if (rid === 'trip') { const n = k.filter(x => at(d, x).length >= 3)[0]; return n ? at(d, n).slice(0, 3) : []; }
+    if (rid === 'kare') { const n = k.filter(x => at(d, x).length >= 4)[0]; return n ? at(d, n).slice(0, 4) : []; }
+    if (rid === 'poker') { const n = k.filter(x => at(d, x).length >= 5)[0]; return n ? at(d, n).slice(0, 5) : []; }
+    if (rid === 'twopair') return k.length >= 2 ? at(d, k[0]).slice(0, 2).concat(at(d, k[1]).slice(0, 2)) : [];
+    if (rid === 'full') {
+      const t = k.filter(x => at(d, x).length >= 3)[0];
+      if (!t) return [];
+      const p = k.filter(x => x !== t && at(d, x).length >= 2)[0];
+      if (p) return at(d, t).slice(0, 3).concat(at(d, p).slice(0, 2));
+      if (at(d, t).length >= 5) return at(d, t).slice(0, 5);
+      const t2 = k.filter(x => x !== t && at(d, x).length >= 3)[0];
+      return t2 ? at(d, t).slice(0, 3).concat(at(d, t2).slice(0, 2)) : [];
+    }
+    if (rid === 'small' || rid === 'big') {
+      const need = rid === 'small' ? 4 : 5, uniq = uniqOf(d);
+      for (let s = 1; s + need - 1 <= 6; s++) {
+        const want = [];
+        for (let i = 0; i < need; i++) want.push(s + i);
+        if (want.every(v => uniq.includes(v))) {
+          const idx = [];
+          want.forEach(v => { const i = d.indexOf(v); if (i >= 0 && !idx.includes(i)) idx.push(i); });
+          return idx.length === need ? idx : [];
+        }
+      }
+      return [];
+    }
+    return [];
+  }
+
+  // очки комбинации по её кубикам
+  function base(rid, d) {
+    const idx = useOf(rid, d);
+    if (!idx.length) return null;
+    const s = (list) => list.reduce((a, i) => a + d[i], 0);
     switch (rid) {
-      case 'para': {
-        const p = kinds.filter(k => k.c >= 2).sort((a, b) => b.n - a.n)[0];
-        return p ? 2 * p.n : null;
-      }
-      case 'trip': {
-        const p = kinds.filter(k => k.c >= 3).sort((a, b) => b.n - a.n)[0];
-        return p ? 3 * p.n : null;
-      }
-      case 'kare': {
-        const p = kinds.filter(k => k.c >= 4).sort((a, b) => b.n - a.n)[0];
-        return p ? 4 * p.n : null;
-      }
-      case 'twopair': {
-        const two = kinds.slice().sort((a, b) => b.n - a.n);
-        if (two.length < 2) return null;
-        return 2 * two[0].n + 2 * two[1].n;
-      }
-      case 'full': {
-        const t = kinds.filter(k => k.c >= 3).sort((a, b) => b.n - a.n)[0];
-        if (!t) return null;
-        const rest = kinds.filter(k => k.n !== t.n && k.c >= 2).sort((a, b) => b.n - a.n)[0];
-        if (rest) return 3 * t.n + 2 * rest.n;
-        if (t.c >= 5) return 3 * t.n + 2 * t.n;          // пять одинаковых — и фул есть
-        const second = kinds.filter(k => k.n !== t.n && k.c >= 3)[0];
-        return second ? 3 * t.n + 2 * second.n : null;
-      }
-      case 'small': {
-        const uniq = d.slice().sort((a, b) => a - b).filter((v, i, a) => !i || v !== a[i - 1]);
-        let run = 1, best = 1;
-        for (let i = 1; i < uniq.length; i++) { if (uniq[i] === uniq[i - 1] + 1) { run++; best = Math.max(best, run); } else run = 1; }
-        return best >= 4 ? 15 : null;
-      }
-      case 'big': {
-        const uniq = d.slice().sort((a, b) => a - b).filter((v, i, a) => !i || v !== a[i - 1]);
-        return uniq.length === 5 && uniq[4] === uniq[0] + 4 ? 20 : null;
-      }
+      case 'para': return idx.length >= 2 ? s(idx.slice(0, 2)) : null;
+      case 'trip': return idx.length >= 3 ? s(idx.slice(0, 3)) : null;
+      case 'kare': return idx.length >= 4 ? s(idx.slice(0, 4)) : null;
+      case 'twopair': return idx.length >= 4 ? s(idx.slice(0, 4)) : null;
+      case 'full': return idx.length >= 5 ? s(idx.slice(0, 5)) : null;
+      case 'small': return 15;
+      case 'big': return 20;
       case 'chance1':
-      case 'chance2': return sum;
-      case 'poker': {
-        const p = kinds.filter(k => k.c >= 5)[0];
-        return p ? 50 + 5 * p.n : null;
-      }
+      case 'chance2': return s(d.map((_, i) => i));
+      case 'poker': { const n = d[idx[0]]; return 50 + 5 * n; }
     }
     return null;
   }
 
-  const ORDER = ['n1', 'n2', 'n3', 'n4', 'n5', 'n6', 'para', 'trip', 'kare', 'twopair', 'full', 'small', 'big', 'chance1', 'chance2', 'poker'];
-  const NAME = { n1: 'единицы', n2: 'двойки', n3: 'тройки', n4: 'четвёрки', n5: 'пятёрки', n6: 'шестёрки',
-    para: 'Пара', trip: 'Тройка', kare: 'Каре', twopair: 'Две пары', full: 'Фул',
-    small: 'Малый стрит', big: 'Большой стрит', chance1: 'Шанс', chance2: 'Шанс (второй)', poker: 'Покер' };
-
-  // d — кубики без джокера, j — его значение-маска
-  // все возможные значения джокера: 1..6 (если джокера нет — один вариант как есть)
+  // все возможные значения джокера: 1..6 (если джокера нет — вариант как есть)
   function variants(dice, jokerIdx) {
-    if (jokerIdx < 0 || jokerIdx >= dice.length) return [dice.slice()];
-    return [1, 2, 3, 4, 5, 6].map(v => { const x = dice.slice(); x[jokerIdx] = v; return x; });
+    if (jokerIdx < 0 || jokerIdx >= dice.length) return [{ d: dice.slice(), j: -1 }];
+    return [1, 2, 3, 4, 5, 6].map(v => { const x = dice.slice(); x[jokerIdx] = v; return { d: x, j: v }; });
   }
+
+  const label = (idx, d, jokerIdx) => idx.map(i => (i === jokerIdx ? 'Д' : String(d[i]))).join(' + ');
+
+  const ORDER = ['para', 'trip', 'kare', 'twopair', 'full', 'small', 'big', 'chance1', 'chance2', 'poker'];
+  const NAME = {
+    n1: 'единицы', n2: 'двойки', n3: 'тройки', n4: 'четвёрки', n5: 'пятёрки', n6: 'шестёрки',
+    para: 'Пара', trip: 'Тройка', kare: 'Каре', twopair: 'Две пары', full: 'Фул',
+    small: 'Малый стрит', big: 'Большой стрит', chance1: 'Шанс', chance2: 'Шанс (второй)', poker: 'Покер'
+  };
 
   function list(dice, jokerIdx, firstThrow) {
     const vs = variants(dice, jokerIdx);
     const res = [];
+
     // школа: (кубиков номинала − 3) × номер; ровно 3 = X («свои»); не удваивается
     for (let n = 1; n <= 6; n++) {
-      let best = -99, bestCnt = 0;
-      vs.forEach(d => {
-        const c = d.filter(x => x === n).length;
-        const v = (c - 3) * n;
-        if (c >= 3 && v > best) { best = v; bestCnt = c; }
+      let bestCnt = 0, bestVar = null;
+      vs.forEach(v => {
+        const c = v.d.filter(x => x === n).length;
+        if (c >= 3 && c > bestCnt) { bestCnt = c; bestVar = v; }
       });
-      if (bestCnt >= 3) res.push({ rid: 'n' + n, name: NAME['n' + n], value: best, isX: bestCnt === 3 });
+      if (bestCnt >= 3) {
+        const u = useOf('n' + n, bestVar.d);
+        res.push({ rid: 'n' + n, name: NAME['n' + n], value: (bestCnt - 3) * n, isX: bestCnt === 3, use: u, jokerAs: bestVar.j, how: label(u, bestVar.d, jokerIdx) });
+      }
     }
-    ORDER.filter(r => r[0] !== 'n').forEach(rid => {
+
+    ORDER.forEach(rid => {
       const chance = rid === 'chance1' || rid === 'chance2';
       // в «шансе» джокер считается по своей выпавшей грани, а не подставляется
-      const set = chance ? [dice.slice()] : vs;
-      let best = null;
-      set.forEach(d => {
-        const s = score(rid, d);
-        if (s != null && (best === null || s > best)) best = s;
+      const set = chance ? [{ d: dice.slice(), j: -1 }] : vs;
+      let best = null, bestVar = null;
+      set.forEach(v => {
+        const s = base(rid, v.d);
+        if (s != null && (best === null || s > best)) { best = s; bestVar = v; }
       });
       if (best === null) return;
-      let v = best * (firstThrow && !chance ? 2 : 1);
-      v = chance ? R5(v) : snap(rid, R5(v));
-      res.push({ rid, name: NAME[rid], value: v, isX: false });
+      const u = useOf(rid, bestVar.d);
+      const value = snap(rid, R5(best * (firstThrow && !chance ? 2 : 1)));
+      res.push({ rid, name: NAME[rid], value, isX: false, base: best, use: u, jokerAs: bestVar.j, how: label(u, bestVar.d, jokerIdx) });
     });
     return res;
   }
 
-  // сумма для «шанса»: джокер считается по своей выпавшей грани
-  function sum(dice, jokerIdx) { return dice.reduce((a, b) => a + b, 0); }
+  function sum(dice) { return dice.reduce((a, b) => a + b, 0); }
 
-  return { list, sum, snap, PICK };
+  return { list, sum, snap, useOf, base, PICK, NAME };
 })();
