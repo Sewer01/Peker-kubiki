@@ -183,14 +183,20 @@ function startRoll(willRoll) {
   setTimeout(() => {
     const f = lay();
     dice = dice.map((v, i) => willRoll(i) ? 1 + Math.floor(Math.random() * 6) : v);
+    // все кубики стартуют из одной точки — как из горсти — и расходятся веером
+    const ox = -(S * 0.55), oy = f.h * 0.5;
+    const base = (f.w + S) / 60 + 30 * ROLL_A;             // ~1 секунда до правой стены по центру
     go.forEach((i, k) => {
       const o = objs[i];
       o.m = targetMat(dice[i]);
       to3d(i);
-      o.x = -(S + 10);
-      o.y = 24 + (go.length > 1 ? k * ((f.h - 60) / (go.length - 1)) : f.h * 0.3);
-      o.vx = ((f.w + S) / 60 + 30 * ROLL_A) * (0.94 + Math.random() * 0.12);   // ~1 секунда до правой стены
-      o.vy = (Math.random() - 0.5) * 3.2;
+      const spread = go.length > 1 ? -36 + k * (72 / (go.length - 1)) : 0;
+      const ang = (spread + (Math.random() - 0.5) * 9) * DEG;
+      const v = base * (0.94 + Math.random() * 0.12);
+      o.x = ox + Math.cos(ang) * (k * 9);
+      o.y = oy + Math.sin(ang) * (k * 9);
+      o.vx = Math.cos(ang) * v;
+      o.vy = Math.sin(ang) * v;
       o.docked = false; o.settled = false; o.entered = false;
       o.el.classList.remove('hide');
     });
@@ -230,24 +236,35 @@ function step() {
         const ns = Math.max(0, sp0 - ROLL_A);                //  направление не меняется само собой)
         if (ns === 0) { a.vx = 0; a.vy = 0; } else { a.vx *= ns / sp0; a.vy *= ns / sp0; }
       }
-      for (let j = i + 1; j < objs.length; j++) {
+      for (let j = 0; j < objs.length; j++) {
+        if (j === i) continue;
         const c = objs[j];
-        if (c.docked) continue;
         const dx = c.x - a.x, dy = c.y - a.y, dist = Math.hypot(dx, dy), min = S * 0.94;
-        if (dist > 0 && dist < min) {
-          const nx = dx / dist, ny = dy / dist, push = (min - dist) / 2;
-          a.x -= nx * push; a.y -= ny * push; c.x += nx * push; c.y += ny * push;
-          const va = a.vx * nx + a.vy * ny;              // проекции на линию центров
-          const vc = c.vx * nx + c.vy * ny;
-          if (va - vc > 0) {                             // только если сближаются: обмен нормальными
-            const d = va - vc;                           // составляющими, скорость по модулю та же
-            a.vx -= nx * d; a.vy -= ny * d;
-            c.vx += nx * d; c.vy += ny * d;
-            const sa = Math.hypot(a.vx, a.vy) || 1, sc = Math.hypot(c.vx, c.vy) || 1;
-            const pa = Math.hypot(a.vx + nx * d, a.vy + ny * d), pc = Math.hypot(c.vx - nx * d, c.vy - ny * d);
-            a.vx *= pa / sa; a.vy *= pa / sa;
-            c.vx *= pc / sc; c.vy *= pc / sc;
+        if (!(dist > 0 && dist < min)) continue;
+        const nx = dx / dist, ny = dy / dist, overlap = min - dist;
+        if (c.docked) {                                  // кубик, оставленный в ряду — твёрдое тело
+          a.x -= nx * overlap; a.y -= ny * overlap;
+          const vn = a.vx * nx + a.vy * ny;              // если движемся к нему — зеркально отражаем
+          if (vn > 0) {                                  // нормальную составляющую, модуль скорости тот же
+            const keep = Math.hypot(a.vx, a.vy);
+            a.vx -= 2 * vn * nx; a.vy -= 2 * vn * ny;
+            const now = Math.hypot(a.vx, a.vy) || 1;
+            a.vx *= keep / now; a.vy *= keep / now;
           }
+          continue;
+        }
+        if (j < i) continue;                             // пару «движущийся–движущийся» считаем один раз
+        a.x -= nx * overlap / 2; a.y -= ny * overlap / 2;
+        c.x += nx * overlap / 2; c.y += ny * overlap / 2;
+        const va = a.vx * nx + a.vy * ny, vc = c.vx * nx + c.vy * ny;
+        if (va - vc > 0) {                               // обмен нормальными составляющими, скорости по модулю те же
+          const d = va - vc;
+          const sa = Math.hypot(a.vx, a.vy), sc = Math.hypot(c.vx, c.vy);
+          a.vx -= nx * d; a.vy -= ny * d;
+          c.vx += nx * d; c.vy += ny * d;
+          const na = Math.hypot(a.vx, a.vy) || 1, nc = Math.hypot(c.vx, c.vy) || 1;
+          a.vx *= sa / na; a.vy *= sa / na;
+          c.vx *= sc / nc; c.vy *= sc / nc;
         }
       }
     }
