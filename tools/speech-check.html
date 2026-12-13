@@ -4,6 +4,8 @@
 </head><body>
 <h2>Что скажет программа и какие фрагменты для этого есть</h2>
 <pre id="out">загрузка…</pre>
+<h2>Пробуем произнести вслух</h2><pre id="tts">нажми кнопку</pre>
+<button id="go">Произнести: обычная строка, школа, премия</button>
 <script>
 async function main() {
   const out = [];
@@ -21,11 +23,22 @@ async function main() {
     }
     throw new Error('не закрыл ' + name);
   };
-  const schoolSay = appSrc.match(/const SCHOOL_SAY = \{[^}]*\}/)[0];
   const util = await (await fetch('/web/util.js')).text();
-  const code = util + '\n' + schoolSay + '\n' + grab('words') + '\n' + grab('speakRow') + '\n' + grab('speakValue') +
-    '\nreturn { speakRow: speakRow, speakValue: speakValue, words: words };';
-  const F = new Function(code)();
+  // берём УЧАСТОК исходника целиком — как он есть, со всеми комментариями
+  const from = appSrc.indexOf('// Числа в озвучке');
+  const startLine = appSrc.lastIndexOf('\n', from) + 1;
+  const si = appSrc.indexOf('function speakValue', startLine);
+  let d = 0, end = appSrc.indexOf('{', si);
+  for (let k = end; k < appSrc.length; k++) { if (appSrc[k] === '{') d++; else if (appSrc[k] === '}') { d--; if (!d) { end = k + 1; break; } } }
+  const region = appSrc.slice(startLine, end);
+  let F, regionError = '';
+  try {
+    F = new Function(util + '\n' + region + '\nreturn { speakRow: speakRow, speakValue: speakValue, words: words, wordsType: typeof words };')();
+  } catch (e) { regionError = e.message; }
+  out.push('<b>Участок исходника</b>: ' + (regionError ? '<span class="bad">не исполняется: ' + regionError + '</span>' : '<span class="ok">исполняется</span>') +
+    ' ; words: ' + (F ? F.wordsType : '—') + ' ; длина ' + region.length + ' симв.; строк ' + region.split('\n').length);
+  out.push('');
+  if (!F) { document.getElementById('out').innerHTML = out.join('\n'); return; }
 
   // как Kotlin: нижний регистр, ё→е, только буквы/цифры, одиночные цифры словами
   const DIG = { '0':'ноль','1':'один','2':'два','3':'три','4':'четыре','5':'пять','6':'шесть','7':'семь','8':'восемь','9':'девять' };
@@ -67,5 +80,33 @@ async function main() {
   document.getElementById('out').innerHTML = out.join('\n') + '\n\nфрагментов в словаре: ' + Object.keys(dict).length;
 }
 main().catch(e => document.getElementById('out').textContent = 'ошибка: ' + e.message);
+
+document.getElementById('go').onclick = () => {
+  const log = document.getElementById('tts');
+  const lines = [];
+  const push = (s) => { lines.push(s); log.textContent = lines.join('\n'); };
+  if (!window.speechSynthesis) { push('speechSynthesis нет'); return; }
+  const voices = speechSynthesis.getVoices();
+  push('движков речи: ' + voices.length + (voices.length ? ' | первый: ' + voices[0].name + ' ' + voices[0].lang : ''));
+  const ru = voices.find(v => /^ru/i.test(v.lang));
+  push('русский голос: ' + (ru ? ru.name + ' / ' + ru.lang : 'НЕ НАЙДЕН'));
+  const phrases = ['пара двадцать', 'пятёрки свои', 'двойки минус шесть', 'премия строки двадцать пять', 'штраф сто'];
+  let i = 0;
+  function next() {
+    if (i >= phrases.length) { push(lines.join('\n') + '\n\nготово'); return; }
+    const p = phrases[i++];
+    const u = new SpeechSynthesisUtterance(p);
+    u.lang = 'ru-RU';
+    if (ru) u.voice = ru;
+    let started = false;
+    u.onstart = () => { started = true; push('→ начало: «' + p + '»'); };
+    u.onend = () => push('← конец: «' + p + '»');
+    u.onerror = (e) => push('!! ошибка на «' + p + '»: ' + e.error);
+    speechSynthesis.cancel();
+    speechSynthesis.speak(u);
+    setTimeout(() => { if (!started) push('?? «' + p + '» не началось (говорящий=' + speechSynthesis.speaking + ', в очереди=' + speechSynthesis.pending + ')'); next(); }, 2500);
+  }
+  next();
+};
 </script>
 </body></html>
