@@ -4,6 +4,8 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.util.Log
 import android.view.WindowManager
@@ -25,6 +27,7 @@ class MainActivity : Activity() {
     private var voice: VoiceBridge? = null
     private var clips: ClipVoice? = null
     @Volatile private var ttsRu = false
+    private val ui = Handler(Looper.getMainLooper())
     @Volatile private var modelReady = false
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -102,7 +105,19 @@ class MainActivity : Activity() {
         fun stopVoice() { runOnUiThread { voice?.stop() } }
 
         @JavascriptInterface
-        fun talk(text: String) { runOnUiThread { if (ttsRu) tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "game") else clips?.speak(text) } }
+        fun talk(text: String) {
+            runOnUiThread {
+                // Пока говорим — не слушаем, иначе программа распознаёт саму себя
+                voice?.setPaused(true)
+                if (ttsRu) {
+                    tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "game")
+                    ui.postDelayed({ voice?.setPaused(false) }, 800L + text.length * 65L)
+                } else {
+                    val ms = clips?.speak(text) ?: 0L
+                    ui.postDelayed({ voice?.setPaused(false) }, ms + 250L)
+                }
+            }
+        }
 
         @JavascriptInterface
         fun hasVoice(): Boolean = modelReady

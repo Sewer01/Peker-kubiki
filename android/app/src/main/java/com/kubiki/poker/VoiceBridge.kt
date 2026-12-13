@@ -87,6 +87,11 @@ class VoiceBridge(private val activity: MainActivity) : RecognitionListener {
         }.start()
     }
 
+    /** На время озвучки перестаём слушать: иначе программа слышит саму себя и несёт лишнее. */
+    fun setPaused(paused: Boolean) {
+        try { service?.setPause(paused) } catch (e: Exception) { Log.w("PokerKubiki", "пауза микрофона: " + e.message) }
+    }
+
     fun stop() {
         stopQuiet()
         send("onState", "false")
