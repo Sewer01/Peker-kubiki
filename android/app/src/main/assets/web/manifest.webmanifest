@@ -1,0 +1,17 @@
+{
+  "name": "Покер на кубиках",
+  "short_name": "Покер",
+  "description": "Счёт игры в шестёрки на кубиках: поле игроков, премии и голосовой ввод.",
+  "lang": "ru",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0f1a16",
+  "theme_color": "#0f1a16",
+  "icons": [
+    { "src": "favicon-64.png", "sizes": "64x64", "type": "image/png", "purpose": "any" },
+    { "src": "favicon.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "favicon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

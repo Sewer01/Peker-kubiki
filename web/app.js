@@ -1018,7 +1018,13 @@ function resetTotals(source) {
 /* ---------------- озвучка, журнал ---------------- */
 let ruVoice = null;
 function speak(text) {
-  if (!state.voice.tts || !window.speechSynthesis) return;
+  if (!state.voice.tts) return;
+  if (window.AndroidBridge && window.AndroidBridge.talk) {   // в приложении на Android озвучивает сама система
+    try { window.AndroidBridge.talk(text); } catch (e) { }
+    pauseVoice(Math.min(6000, 900 + String(text).length * 55));
+    return;
+  }
+  if (!window.speechSynthesis) return;
   try {
     const u = new SpeechSynthesisUtterance(text);
     u.lang = 'ru-RU';

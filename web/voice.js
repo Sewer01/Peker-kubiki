@@ -22,6 +22,7 @@ const Voice = (() => {
   function setState(n) { note = n || ''; cb.state({ listening, engine, mode, note, hasSR, hasServer, deviceId }); }
 
   function pick() {
+    if (window.AndroidBridge && window.AndroidBridge.startVoice) return 'offline'; // в APK свой движок
     if (mode === 'online') return hasSR ? 'online' : 'offline';
     if (mode === 'offline') return 'offline';
     if (!navigator.onLine) return 'offline';
@@ -137,7 +138,23 @@ const Voice = (() => {
   }
 
   // ---------- офлайн (Vosk) ----------
+  // ---------- офлайн прямо в приложении на Android (Vosk внутри APK) ----------
+  function startApk(why) {
+    window.AndroidVoice = {
+      onModel: (ok) => setState(ok ? (why || 'слушаю') : 'в приложении не нашлось модели распознавания'),
+      onState: () => { },
+      onPartial: (t) => { if (t) cb.partial(t); },
+      onText: (t) => { const s = (t || '').trim(); if (s) cb.text(s); },
+      onError: (m) => setState(m || 'микрофон недоступен')
+    };
+    try {
+      window.AndroidBridge.startVoice(JSON.stringify(normalizeWords(grammar)));
+      setState(why || 'слушаю (офлайн, в приложении)');
+    } catch (e) { setState('не удалось включить микрофон: ' + (e && e.message || e)); }
+  }
+
   function startOffline(why) {
+    if (window.AndroidBridge && window.AndroidBridge.startVoice) { startApk(why); return; }
     if (!hasServer) { setState('офлайн-движок доступен только при запуске через DiceScore.exe'); return; }
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
     ws = new WebSocket(proto + '://' + location.host + '/ws');
@@ -183,6 +200,7 @@ const Voice = (() => {
   }
 
   function stopEngine() {
+    if (window.AndroidBridge && window.AndroidBridge.stopVoice) { try { window.AndroidBridge.stopVoice(); } catch (e) { } }
     clearTimeout(srRestart); clearTimeout(wsRetry);
     if (sr) { try { sr.onend = null; sr.abort(); } catch (e) { } sr = null; }
     if (ws) { try { ws.send(JSON.stringify({ type: 'stop' })); ws.close(); } catch (e) { } ws = null; }

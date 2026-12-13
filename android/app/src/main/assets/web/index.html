@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0f1a16">
+<link rel="manifest" href="manifest.webmanifest">
+<title>Покер на кубиках</title>
+<link rel="icon" type="image/png" sizes="512x512" href="favicon.png">
+<link rel="icon" type="image/png" sizes="64x64" href="favicon-64.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="brand">
+    <span class="dice">⚄</span>
+    <div>
+      <b>Покер на кубиках</b>
+      <small id="partyLabel">партия 1</small>
+    </div>
+  </div>
+  <div class="head-actions">
+    <button id="btnVoice" class="voice-off" title="Голосовое управление">🎤 <span id="voiceLabel">голос</span></button>
+    <span id="engineBadge" class="badge" title="Какой движок распознаёт речь">—</span>
+    <button id="btnNewParty" title="Записать итоги партии в общий счёт и начать новую">Новая партия</button>
+    <button id="btnUndo" title="Отменить последнее действие">↶ Отмена</button>
+    <button id="btnSettings" title="Игроки, поля и правила">⚙ Настройки</button>
+  </div>
+</header>
+
+<main>
+  <section class="board-wrap">
+    <table id="board" class="board"></table>
+    <p class="hint">У каждого игрока 6 полос на каждую строку и 7-я клетка — премия строки.
+      В школе жми на количество выпавших кубиков (3 кубика = Х, 0 очков), в других строках — цифры или X (прокол).
+      Ходит по одному игроку: метка «ход» стоит у имени, запись не в свой ход не пройдёт.
+      Исправить или очистить можно только последнюю запись — ход тогда вернётся назад.
+      Пустую клетку заполняют только по порядку — в первую свободную полосу строки; «шанс» — колонками, сверху вниз.
+      Голосом: «<span id="hintExample">Игрок 1, 4, минус восемь</span>» — запишется в первую пустую полосу строки.
+      Пока стоит галочка «обязательно называть игрока», команда без имени игнорируется; если её снять — имя нужно только для первой записи партии.
+      «шанс, двадцать» (он же «сумма»), «треугольник», «квадрат», «малый, икс», «покер вычеркиваем» (он же «отказываюсь», «убираем»), «отмена», «премии», «итоги игроков», «новая партия».</p>
+  </section>
+
+  <aside class="panel">
+    <h3>Голос</h3>
+    <button id="btnMic" class="mic">Слушать</button>
+    <div class="meter" title="уровень звука с микрофона"><div id="liveMeter" class="meter-fill"></div></div>
+    <div class="heard">
+      <small>слышу</small>
+      <div id="heardText" class="heard-text">—</div>
+    </div>
+    <div class="engine-pick">
+      <small>распознавание</small>
+      <div class="seg">
+        <button data-engine="auto" class="on">авто</button>
+        <button data-engine="online">интернет</button>
+        <button data-engine="offline">офлайн</button>
+      </div>
+      <small id="engineNote" class="note"></small>
+    </div>
+    <label class="tts"><input type="checkbox" id="chkWake" checked> обязательно называть игрока</label>
+    <label class="tts"><input type="checkbox" id="chkTts" checked> озвучивать результат</label>
+    <h3>Последние команды</h3>
+    <ul id="cmdLog" class="log"></ul>
+    <button id="btnResetTotals" class="danger">Сбросить общий счёт</button>
+  </aside>
+</main>
+
+<!-- Клавиатура -->
+<div id="padOverlay" class="overlay hidden">
+  <div class="pad">
+    <div class="pad-head">
+      <div><small>игрок</small><div id="padPlayer" class="pad-name">—</div></div>
+      <div><small>поле</small><div id="padRound" class="pad-name">—</div></div>
+    </div>
+
+    <!-- школа: сколько кубиков номинала выпало -->
+    <div id="padSchool" class="dicepad hidden">
+      <div class="dicetext" id="padDiceHint">сколько кубиков выпало</div>
+      <div class="dicekeys" id="diceKeys"></div>
+      <div class="switchrow">
+        <button class="switch" data-k="toNumber">ввести очки вручную</button>
+        <button class="switch warn" data-k="clear">очистить ячейку</button>
+      </div>
+    </div>
+
+    <!-- готовые значения поля -->
+    <div id="padPick" class="pickpad hidden">
+      <div class="dicetext" id="padPickHint">готовые значения</div>
+      <div id="padPickGrid" class="pickgrid"></div>
+      <div class="pickfoot">
+        <button class="switch" data-k="x">X — прокол (0 очков, без премии)</button>
+        <div class="switchrow">
+          <button class="switch" data-k="toNumber">своё число</button>
+          <button class="switch warn" data-k="clear">очистить ячейку</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- обычная клавиатура -->
+    <div id="padNumber" class="numpad">
+      <div id="padDisplay" class="pad-display">0</div>
+      <div class="chips" id="padChips"></div>
+      <div class="keys">
+        <button data-k="7">7</button><button data-k="8">8</button><button data-k="9">9</button>
+        <button data-k="4">4</button><button data-k="5">5</button><button data-k="6">6</button>
+        <button data-k="1">1</button><button data-k="2">2</button><button data-k="3">3</button>
+        <button data-k="neg" class="fn">±</button><button data-k="0">0</button><button data-k="del" class="fn">⌫</button>
+        <button data-k="x" class="wide fn">X — прокол (0 очков, без премии)</button>
+        <button data-k="ok" class="ok wide">Записать</button>
+      </div>
+      <div class="switchrow">
+        <button class="switch hidden" id="padSchoolLink" data-k="toDice">ввести число кубиков</button>
+        <button class="switch warn" data-k="clear">очистить ячейку</button>
+      </div>
+    </div>
+
+    <button class="close" data-k="cancel">✕ отмена</button>
+  </div>
+</div>
+
+<!-- Настройки -->
+<div id="setOverlay" class="overlay hidden">
+  <div class="settings">
+    <div class="tabs">
+      <button data-tab="players" class="on">Игроки</button>
+      <button data-tab="rows">Поля</button>
+      <button data-tab="rules">Правила и премии</button>
+      <button data-tab="mic">Микрофон</button>
+      <button id="btnSetClose" class="ok right">Готово</button>
+    </div>
+
+    <div class="tab" id="tab-players">
+      <div id="playerList" class="set-list"></div>
+      <button id="btnAddPlayer" class="add">+ игрок</button>
+      <small class="note">От 2 до 6 игроков. Имя — это и голосовая команда: «Ваня, 4, минус восемь».</small>
+    </div>
+
+    <div class="tab hidden" id="tab-rows">
+      <div id="roundList" class="set-list"></div>
+      <button id="btnAddRound" class="add">+ поле</button>
+      <small class="note">Названия можно менять, синонимы — через запятую («5, пять, пятёрки»).
+        Строки «Премия» и «Штраф школы» считаются сами.</small>
+    </div>
+
+    <div class="tab hidden" id="tab-rules">
+      <div class="rules">
+        <label>Сколько полос (попыток) на каждую строку
+          <span><input type="number" id="setStrips" min="1" max="8" step="1"> полос в поле каждого игрока</span></label>
+        <label>В какую сторону идут полосы
+          <span class="seg small">
+            <button data-rule="fillDir" data-val="ltr">слева направо</button>
+            <button data-rule="fillDir" data-val="rtl">справа налево</button>
+          </span></label>
+        <label>Премия за первое заполнение ряда школы
+          <span><input type="number" id="setSchoolStep" min="0" step="1"> × номер ряда (5, 10, 15 … 30)</span></label>
+        <label>Премия за другие линии
+          <span class="seg small">
+            <button data-rule="linePremium" data-val="max">максимум в линии</button>
+            <button data-rule="linePremium" data-val="fixed">сколько сказано</button>
+          </span>
+          <span><input type="number" id="setLineFixed" min="0" step="5"> очков (если «сколько сказано»)</span></label>
+        <label>Премия за ряды «Шанс»
+          <span class="seg small">
+            <button data-rule="chancePremium" data-val="0">нет</button>
+            <button data-rule="chancePremium" data-val="1">да</button>
+          </span></label>
+        <label>Вся школа Х (спасся шесть раз)
+          <span><input type="number" id="setAllX" min="0" step="10"> очков сверху</span></label>
+        <label>Сумма школы отрицательная
+          <span><input type="number" id="setPenalty" min="0" step="10"> очков штрафа</span></label>
+        <label class="chk"><input type="checkbox" id="setKillNeg"> одно отрицательное число лишает всех премий</label>
+        <label class="chk"><input type="checkbox" id="setKillX"> X (прокол) вне школы лишает всех премий</label>
+        <small class="note">Премия строки (7-я клетка) достаётся тому, кто первым заполнил все свои полосы
+          в этой строке без минуса и без прокола: школа — 5×номер строки, остальные строки — его максимум.
+          Премия колонки (строка после «Покера») — та же логика по вертикали: забирает первый, кто закрыл
+          полосу целиком, размер — максимум в этой полосе. Кто не успел — X. Ряды «Шанс» премии не дают.
+          Минус или прокол ставит X во все клетки премий сразу. Нижняя «Премия» — сумма всех премий,
+          засчитывается, когда лист заполнен целиком.</small>
+        <button id="btnRulesReset">Вернуть правила по умолчанию</button>
+      </div>
+    </div>
+
+    <div class="tab hidden" id="tab-mic">
+      <div class="rules">
+        <label>Микрофон
+          <select id="micList"></select></label>
+        <div class="meter big" title="уровень звука"><div id="micMeter" class="meter-fill"></div></div>
+        <div class="heard-text" id="micHeard">нажми «Проверить» и скажи что-нибудь</div>
+        <div class="seg small">
+          <button id="btnMicTest">Проверить</button>
+          <button id="btnMicStop">Стоп</button>
+        </div>
+        <small class="note" id="micNote">Полоса должна дёргаться, когда ты говоришь, и ниже должно появляться слово.
+          Если реакции нет — выбери другой микрофон и повтори. Проверка слушает офлайн, команды не выполняются.</small>
+        <small class="note">Выбранный микрофон действует в режиме «офлайн» (и в «авто», когда интернета нет).
+          В режиме «интернет» распознавание ведёт браузер, и он берёт системный микрофон по умолчанию —
+          поменяй его в Windows: «Параметры → Система → Звук → Ввод».</small>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+
+<script src="util.js"></script>
+<script src="command.js"></script>
+<script src="voice.js"></script>
+<script src="app.js"></script>
+<script src="pwa.js"></script>
+</body>
+</html>

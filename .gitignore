@@ -10,3 +10,5 @@ model/
 *.dll
 .vs/
 *.user
+*.apk
+android/app/src/main/assets/model/
