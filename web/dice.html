@@ -5,28 +5,28 @@
 <title>Кубики</title>
 <style>
   :root { --bg:#0f1a16; --panel:#16241f; --line:#274437; --ink:#eaf3ee; --dim:#9db8ad; --gold:#f2c14e; --red:#e0574a; --ok:#3ddc84; }
-  * { box-sizing: border-box; }
+  * { box-sizing:border-box; }
   body { margin:0; padding:14px; background:var(--bg); color:var(--ink); font:15px/1.45 "Segoe UI",system-ui,sans-serif; }
   h1 { font-size:19px; margin:0 0 4px; }
   .sub { color:var(--dim); font-size:13px; margin-bottom:12px; }
   .top { display:flex; gap:14px; align-items:flex-start; flex-wrap:wrap; }
   .field { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:12px; }
-  .dice { display:flex; gap:10px; flex-wrap:wrap; }
+  .dice { display:flex; gap:14px; flex-wrap:wrap; }
   .die { width:74px; height:74px; border-radius:12px; background:#f4f1e8; border:2px solid #cfc9b6; padding:8px;
          display:grid; grid-template-columns:repeat(3,1fr); grid-template-rows:repeat(3,1fr); gap:3px; cursor:pointer;
          transition:transform .12s, box-shadow .12s; }
   .die:hover { transform:translateY(-2px); }
-  .die.joker { background:#e9eee2; border-color:#9fb79a; }
-  .die.held { border-color:var(--gold); box-shadow:0 0 0 3px rgba(242,193,78,.28); }
+  .die.joker { background:#e6efe0; border-color:#93b18d; }
+  .die.pick { border-color:var(--red); box-shadow:0 0 0 3px rgba(224,87,74,.32); }
   .die.roll { animation:shake .18s linear infinite; }
   @keyframes shake { 0%{transform:rotate(-6deg)} 50%{transform:rotate(6deg) translateY(-3px)} 100%{transform:rotate(-6deg)} }
-  .pip { border-radius:50%; background:#20342c; }
+  .pip { border-radius:50%; background:#20342c; visibility:hidden; }
+  .pip.on { visibility:visible; }
   .pip.red { background:var(--red); }
-  .die .on { visibility:visible; }
-  .die > i { visibility:hidden; }
-  .tag { text-align:center; font-size:12px; color:var(--dim); margin-top:4px; }
+  .cap { text-align:center; font-size:12px; color:var(--dim); margin-top:14px; }
   .jtag { color:var(--gold); }
-  .btns { display:flex; flex-direction:column; gap:8px; min-width:210px; }
+  .rtag { color:var(--red); }
+  .btns { display:flex; flex-direction:column; gap:8px; min-width:220px; }
   button { font:inherit; color:var(--ink); background:#1d3229; border:1px solid var(--line); border-radius:10px; padding:10px 12px; cursor:pointer; }
   button:hover:not(:disabled) { border-color:var(--gold); }
   button:disabled { opacity:.45; cursor:default; }
@@ -55,13 +55,14 @@
   <div class="top">
     <div class="field">
       <div class="dice" id="dice"></div>
-      <div class="tag">кликни кубик, чтобы оставить его и перебросить остальные · <span class="jtag">пятый кубик — джокер</span>: единица с красной точкой, считается любым номиналом</div>
+      <div class="cap">кликни кубики, которые нужно <span class="rtag">перебросить</span> · <span class="jtag">пятый кубик — джокер</span>: у единицы красная точка, считается любым номиналом</div>
     </div>
     <div class="field btns">
       <button class="main" id="rollAll">Бросить все кубики</button>
       <button id="rollSel">Бросить выбранные</button>
       <button class="ghost" id="again">Наново (бросок 1)</button>
       <div class="rolls">бросок <b id="throw">—</b> из 3 · очков ×2 <b id="dbl">нет</b></div>
+      <div class="rolls">на переброс отмечено: <b id="npick">0</b></div>
       <div class="rolls" id="hint">Нажми «Бросить все кубики».</div>
     </div>
   </div>
@@ -76,9 +77,9 @@
 <script>
 const JOKER = 4;                       // индекс джокера (пятый кубик)
 let dice = [1, 1, 1, 1, 1];
-let held = [false, false, false, false, false];
+let picked = [false, false, false, false, false];   // отмеченные = на переброс
 let throwNo = 0;                       // 0 = ещё не бросали
-let taken = {};                        // rid -> true (уже заполнено у того, кто ходит)
+let taken = {};                        // rid -> true (у того, кто ходит, строка закрыта)
 let turn = null;                       // { pid, name }
 let rolling = false;
 
@@ -90,8 +91,8 @@ function drawDice() {
   box.innerHTML = '';
   dice.forEach((v, i) => {
     const d = document.createElement('div');
-    d.className = 'die' + (i === JOKER ? ' joker' : '') + (held[i] ? ' held' : '') + (rolling ? ' roll' : '');
-    d.title = i === JOKER ? 'джокер: может быть любым номиналом' : 'нажми, чтобы оставить';
+    d.className = 'die' + (i === JOKER ? ' joker' : '') + (picked[i] ? ' pick' : '') + (rolling ? ' roll' : '');
+    d.title = i === JOKER ? 'джокер: может быть любым номиналом' : 'нажми, чтобы отправить на переброс';
     const show = rolling ? 1 + Math.floor(Math.random() * 6) : v;
     for (let k = 0; k < 9; k++) {
       const p = document.createElement('i');
@@ -99,7 +100,7 @@ function drawDice() {
       if (k === 4 && i === JOKER && show === 1) p.className += ' red';
       d.appendChild(p);
     }
-    d.onclick = () => { if (rolling || !throwNo) return; held[i] = !held[i]; drawDice(); };
+    d.onclick = () => { if (rolling || !throwNo) return; picked[i] = !picked[i]; drawDice(); paint(); };
     box.appendChild(d);
   });
 }
@@ -107,7 +108,8 @@ function drawDice() {
 function paint() {
   $('throw').textContent = throwNo || '—';
   $('dbl').textContent = throwNo === 1 ? 'да (первый бросок)' : 'нет';
-  $('rollSel').disabled = !throwNo || throwNo >= 3 || rolling || held.filter(Boolean).length === 5;
+  $('npick').textContent = picked.filter(Boolean).length;
+  $('rollSel').disabled = !throwNo || throwNo >= 3 || rolling || !picked.some(Boolean);
   $('rollAll').disabled = rolling || throwNo >= 3;
   $('who').innerHTML = turn ? ('ходи: <span class="who">' + turn.name + '</span>') : 'кого записать — спросит программа на записи';
 }
@@ -125,8 +127,8 @@ function roll(which) {
       clearInterval(t);
       rolling = false;
       throwNo++;
-      if (throwNo === 1) held = [false, false, false, false, false];
-      $('hint').textContent = throwNo >= 3 ? 'Третий бросок: выбирай комбинацию.' : 'Оставь нужные кубики и перебрось остальные.';
+      picked = [false, false, false, false, false];
+      $('hint').textContent = throwNo >= 3 ? 'Третий бросок: выбирай комбинацию.' : 'Отметь кубики для переброса и нажми «Бросить выбранные».';
       drawDice(); paint(); render();
     }
   }, 55);
@@ -139,8 +141,7 @@ function render() {
   list.forEach(c => {
     const tr = document.createElement('tr');
     if (taken[c.rid]) tr.className = 'taken';
-    const val = c.isX ? 'X (свои)' : c.value;
-    tr.innerHTML = '<td>' + c.name + '</td><td class="v">' + val + '</td>';
+    tr.innerHTML = '<td>' + c.name + '</td><td class="v">' + (c.isX ? 'X (свои)' : c.value) + '</td>';
     const td = document.createElement('td');
     td.className = 'v';
     if (!taken[c.rid]) {
@@ -152,18 +153,15 @@ function render() {
     tr.appendChild(td);
     body.appendChild(tr);
   });
-  const s = Combi.sum(dice, JOKER);
-  $('sum').innerHTML = 'сумма всех кубиков <b>' + s + '</b> · джокер в сумме = <b>' + dice[JOKER] + '</b>' +
+  $('sum').innerHTML = 'сумма всех кубиков <b>' + Combi.sum(dice, JOKER) + '</b> · джокер в сумме = <b>' + dice[JOKER] + '</b>' +
     (throwNo === 1 ? ' · первый бросок: очки удвоены, кроме «шанса»' : '');
-  $('note').textContent = taken.any ? '' : (list.length ? '' : 'нет доступных');
 }
 
 function send(c) {
-  if (!window.opener) { alert('Открой это окно кнопкой «Игра» в таблице — тогда запись попадёт в неё.'); return; }
   const msg = { type: 'dice-write', rid: c.rid, value: c.isX ? 0 : c.value, isX: !!c.isX, t: Date.now() };
   try { localStorage.setItem('kubiki-dice-cmd', JSON.stringify(msg)); } catch (e) { }
   if (window.opener) window.opener.postMessage(msg, '*');
-  $('hint').textContent = 'Записано в таблицу.';
+  $('hint').textContent = window.opener ? 'Записано в таблицу.' : 'Отправлено: вернись во вкладку с таблицей.';
 }
 
 window.addEventListener('message', (e) => {
@@ -176,13 +174,14 @@ window.addEventListener('message', (e) => {
   }
 });
 
-$('rollAll').onclick = () => { held = [false, false, false, false, false]; roll(() => true); };
-$('rollSel').onclick = () => roll((i) => !held[i]);
+$('rollAll').onclick = () => { picked = [false, false, false, false, false]; roll(() => true); };
+$('rollSel').onclick = () => roll((i) => picked[i]);
 $('again').onclick = () => {
-  throwNo = 0; held = [false, false, false, false, false]; rolling = false;
+  throwNo = 0; picked = [false, false, false, false, false]; rolling = false;
   dice = [1, 1, 1, 1, 1];
   $('hint').textContent = 'Нажми «Бросить все кубики».';
   drawDice(); paint(); $('rows').innerHTML = ''; $('sum').textContent = '—';
+  try { localStorage.removeItem('kubiki-dice-cmd'); } catch (e) { }
   if (window.opener) window.opener.postMessage({ type: 'dice-reset' }, '*');
 };
 
