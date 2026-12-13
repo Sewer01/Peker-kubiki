@@ -218,7 +218,7 @@ button.danger{background:#3a1f22;border-color:#6b3236;color:#ffc9c9;margin-top:a
   body{overflow:auto;-webkit-text-size-adjust:100%}
   main{flex-direction:column;overflow:visible}
   .board-wrap{overflow:visible;padding:10px}
-  aside{width:100%;border-left:0;border-top:1px solid var(--line);max-height:none}
+  aside.panel{width:100%;height:auto;max-height:none;overflow:visible;border-left:0;border-top:1px solid var(--line)}
   header{padding:8px 10px;flex-wrap:wrap}
   .brand .dice{font-size:26px}
   .brand b{font-size:16px}

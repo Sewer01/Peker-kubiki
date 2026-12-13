@@ -652,15 +652,29 @@ function setScore(pid, rid, strip, value, source, isX) {
   if (bonusAllX) won.push('сверхпремия ' + bonusAllX);
   const penaltyNow = (pr.strip[pid + '|' + strip] || {}).penalty || 0;
   if (penaltyNow && penaltyNow !== penaltyBefore) won.push('штраф ' + Math.abs(penaltyNow));
-  speak(p.name + ', ' + speakRow(r) + ', ' + (isX ? 'икс' : RU.toWords(Number(value))) +
+  speak(p.name + ', ' + speakRow(r) + ', ' + speakValue(r, isX, value) +
     (won.length ? '. ' + won.join(', ') : ''));
   pauseVoice(1700);                       // следующий игрок говорит после паузы
   checkFinished(source);
   return true;
 }
 
+// Школу называем по-игровому: не «пять», а «пятёрки»; вместо «икс» — «свои».
+const SCHOOL_SAY = { 1: 'единицы', 2: 'двойки', 3: 'тройки', 4: 'четвёрки', 5: 'пятёрки', 6: 'шестёрки' };
+
 function speakRow(r) {
-  return /^\d+$/.test(String(r.name).trim()) ? RU.toWords(Number(r.name)) : r.name.toLowerCase();
+  const n = Number(String(r.name).trim());
+  if (r.kind === 'school' && SCHOOL_SAY[n]) return SCHOOL_SAY[n];
+  return /^\d+$/.test(String(r.name).trim()) ? RU.toWords(n) : r.name.toLowerCase();
+}
+
+function speakValue(r, isX, value) {
+  if (r.kind === 'school') {
+    if (isX) return 'свои';
+    const v = Number(value) || 0;
+    return (v < 0 ? 'минус ' : v > 0 ? 'плюс ' : '') + RU.toWords(Math.abs(v));
+  }
+  return isX ? 'икс' : RU.toWords(Number(value) || 0);
 }
 
 function checkFinished(source) {

@@ -13,6 +13,7 @@ while ($true) {
     while (-not [string]::IsNullOrEmpty($reader.ReadLine())) { }
     $path = ($line -split ' ')[1]
     if ($path -eq '/' -or [string]::IsNullOrEmpty($path)) { $path = '/index.html' }
+    $path = ($path -split '\?')[0]
     $rel = $path.TrimStart('/') -replace '/', '\'
     $file = Join-Path $root $rel
     if (Test-Path $file -PathType Leaf) {
