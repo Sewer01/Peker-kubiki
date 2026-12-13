@@ -527,6 +527,7 @@ function render() {
   $('#btnUndo').disabled = !(undoStack.length || state.lastInput);
   const p = state.players[0];
   $('#hintExample').textContent = p ? p.name + ', 4, минус восемь' : 'имя, поле, очки';
+  diceSync();   // сообщаем окну кубиков, кто ходит и какие строки закрыты (и после ручного ввода)
 }
 
 function sepRow(span, gold) {
