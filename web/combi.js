@@ -86,13 +86,17 @@ const Combi = (() => {
     return null;
   }
 
-  // все возможные значения джокера: 1..6 (если джокера нет — вариант как есть)
+  // все возможные значения джокера: 1..6 (если джокера нет — вариант как есть).
+  // Первым идёт «джокер = своя грань», а сравнение строгое, поэтому джокер
+  // тратится только там, где он действительно добавляет очки.
   function variants(dice, jokerIdx) {
     if (jokerIdx < 0 || jokerIdx >= dice.length) return [{ d: dice.slice(), j: -1 }];
-    return [1, 2, 3, 4, 5, 6].map(v => { const x = dice.slice(); x[jokerIdx] = v; return { d: x, j: v }; });
+    const face = dice[jokerIdx];
+    const order = [face].concat([1, 2, 3, 4, 5, 6].filter(v => v !== face));
+    return order.map(v => { const x = dice.slice(); x[jokerIdx] = v; return { d: x, j: v }; });
   }
 
-  const label = (idx, d, jokerIdx) => idx.map(i => (i === jokerIdx ? 'Д' : String(d[i]))).join(' + ');
+  const label = (idx, d, jokerIdx, spent) => idx.map(i => (i === jokerIdx && spent ? 'Д' : String(d[i]))).join(' + ');
 
   const ORDER = ['para', 'trip', 'kare', 'twopair', 'full', 'small', 'big', 'chance1', 'chance2', 'poker'];
   const NAME = {
@@ -114,7 +118,7 @@ const Combi = (() => {
       });
       if (bestCnt >= 3) {
         const u = useOf('n' + n, bestVar.d);
-        res.push({ rid: 'n' + n, name: NAME['n' + n], value: (bestCnt - 3) * n, isX: bestCnt === 3, use: u, jokerAs: bestVar.j, how: label(u, bestVar.d, jokerIdx) });
+        res.push({ rid: 'n' + n, name: NAME['n' + n], value: (bestCnt - 3) * n, isX: bestCnt === 3, use: u, jokerAs: bestVar.j, how: label(u, bestVar.d, jokerIdx, bestVar.j !== dice[jokerIdx]) });
       }
     }
 
@@ -130,7 +134,7 @@ const Combi = (() => {
       if (best === null) return;
       const u = useOf(rid, bestVar.d);
       const value = snap(rid, R5(best * (firstThrow && !chance ? 2 : 1)));
-      res.push({ rid, name: NAME[rid], value, isX: false, base: best, use: u, jokerAs: bestVar.j, how: label(u, bestVar.d, jokerIdx) });
+      res.push({ rid, name: NAME[rid], value, isX: false, base: best, use: u, jokerAs: bestVar.j, how: label(u, bestVar.d, jokerIdx, bestVar.j !== dice[jokerIdx]) });
     });
     return res;
   }

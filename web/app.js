@@ -1220,7 +1220,8 @@ function diceSync() {
   const pid = turnPlayer();
   const taken = {};
   if (pid) entryRows().forEach(r => { if (rowFullFor(pid, r.id)) taken[r.id] = true; });
-  diceWin.postMessage({ type: 'sync', turn: pid ? { pid, name: playerById(pid).name } : null, taken }, '*');
+  diceWin.postMessage({ type: 'sync', turn: pid ? { pid, name: playerById(pid).name } : null, taken,
+    series: state.party + '#' + Object.keys(state.cells || {}).length }, '*');
 }
 
 function diceOpen() {
