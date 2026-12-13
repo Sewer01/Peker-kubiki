@@ -68,7 +68,9 @@
 <script src="combi.js"></script>
 <script>
 const JOKER = 4;
-const S = 92, R = S * 0.62, DEG = Math.PI / 180;
+const S = 92, DEG = Math.PI / 180;
+const R = S / Math.SQRT2;      // радиус качения кубика: 90° на перекат через ребро
+const ROLL_A = 0.07;           // постоянное замедление (px за кадр²), подобрано под ~1 с до стены
 const PIPS = { 1:[4], 2:[0,8], 3:[0,4,8], 4:[0,2,6,8], 5:[0,2,4,6,8], 6:[0,2,3,5,6,8] };
 const SHOW = { 1:[0,0], 6:[0,180], 3:[0,-90], 4:[0,90], 2:[-90,0], 5:[90,0] };
 const H = S / 2;
@@ -187,8 +189,8 @@ function startRoll(willRoll) {
       to3d(i);
       o.x = -(S + 10);
       o.y = 24 + (go.length > 1 ? k * ((f.h - 60) / (go.length - 1)) : f.h * 0.3);
-      o.vx = 5.5 + Math.random() * 2.2;
-      o.vy = 1.2 + Math.random() * 1.8;
+      o.vx = ((f.w + S) / 60 + 30 * ROLL_A) * (0.94 + Math.random() * 0.12);   // ~1 секунда до правой стены
+      o.vy = (Math.random() - 0.5) * 3.2;
       o.docked = false; o.settled = false; o.entered = false;
       o.el.classList.remove('hide');
     });
@@ -218,14 +220,16 @@ function step() {
       a.vx = a.vy = 0;
     } else {
       a.x += a.vx; a.y += a.vy;
-      if (!a.entered && a.x >= 0 && a.x <= f.w) a.entered = true;
-      if (a.x < 0) { a.x = 0; a.vx = -a.vx * 0.4; }
-      if (a.x > f.w) { a.x = f.w; a.vx = -a.vx * 0.4; }
-      if (a.y < 0) { a.y = 0; a.vy = -a.vy * 0.4; }
-      if (a.y > f.h) { a.y = f.h; a.vy = -a.vy * 0.4; a.vx *= 0.9; }
-      a.vx *= 0.975; a.vy *= 0.975;
-      if (Math.abs(a.vx) < 0.04) a.vx = 0;
-      if (Math.abs(a.vy) < 0.04) a.vy = 0;
+      if (!a.entered && a.x >= 0 && a.x <= f.w) a.entered = true;   // въезжает с края — стенки его не отбивают
+      if (a.entered && a.x < 0) { a.x = 0; a.vx = -a.vx * 0.5; }
+      if (a.entered && a.x > f.w) { a.x = f.w; a.vx = -a.vx * 0.6; }   // правая стена: упругий отскок, потом остановка у середины
+      if (a.y < 0) { a.y = 0; a.vy = -a.vy * 0.5; }
+      if (a.y > f.h) { a.y = f.h; a.vy = -a.vy * 0.5; }
+      const sp0 = Math.hypot(a.vx, a.vy);                    // качение с постоянным замедлением
+      if (sp0 > 0) {                                         // (не «по льду»: модуль падает линейно,
+        const ns = Math.max(0, sp0 - ROLL_A);                //  направление не меняется само собой)
+        if (ns === 0) { a.vx = 0; a.vy = 0; } else { a.vx *= ns / sp0; a.vy *= ns / sp0; }
+      }
       for (let j = i + 1; j < objs.length; j++) {
         const c = objs[j];
         if (c.docked) continue;
@@ -249,7 +253,7 @@ function step() {
     }
     const speed = Math.hypot(a.vx, a.vy);
     if (speed > 0.05) {                                  // качение: ось перпендикулярна движению
-      a.m = mm(rAxis([a.vy / speed, -a.vx / speed, 0], speed / R), a.m);
+      a.m = mm(rAxis([a.vy / speed, -a.vx / speed, 0], speed / R * (a.entered ? 1 : 1.18)), a.m);
       if (a.settled) { a.settled = false; to3d(i); }
     } else if (!a.settled) {
       const C = mm(targetMat(dice[i]), invT(a.m));
