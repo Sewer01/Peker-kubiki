@@ -55,7 +55,14 @@
   .sum { margin-top:4px; padding:5px 7px; background:#132019; border:1px solid var(--line); border-radius:9px; font-size:12px; color:var(--dim); }
   .sum b { color:var(--ink); }
   .who { color:var(--ok); }
-</style>
+
+  .side { max-height: calc(100% - 20px); overflow-y: auto; -webkit-overflow-scrolling: touch; }
+  @media (orientation:portrait) {
+    html, body { height:auto; min-height:100%; overflow:auto; }
+    #felt { position:relative; left:auto; top:auto; bottom:auto; margin:10px 10px 0; }
+    .side { position:static; width:auto; max-height:none; overflow:visible; margin:10px; }
+    .tip { margin-top:16px; }
+  }</style>
 </head>
 <body>
   <div id="felt"></div>
@@ -68,9 +75,9 @@
     <button class="ghost" id="rollAll">Бросить все кубики</button>
     <div class="rolls">бросок <b id="throw">—</b> из 3 · очков ×2 <b id="dbl">нет</b> · выбрано: <b id="npick">0</b></div>
     <div class="rolls hint" id="hint">Нажми «Бросить все кубики».</div>
-    <div class="tip">Красная рамка — джокер: джокером является только его единица. Жёлтый кубик выбран на переброс. Жёлтая строка списка — нужна в первой незаполненной колонке (когда в ней осталось не больше 3 клеток), красная — закрывает строку, это последняя клетка перед премией.</div>
     <table><thead><tr><th>строка</th><th class="how">из каких</th><th class="v">очки</th><th></th></tr></thead><tbody id="rows"></tbody></table>
     <div class="sum" id="sum">—</div>
+    <div class="tip">Красная рамка — джокер: джокером является только его единица. Жёлтый кубик выбран на переброс. Жёлтая строка списка — нужна в первой незаполненной колонке (когда в ней осталось не больше 3 клеток), красная — закрывает строку, это последняя клетка перед премией.</div>
   </div>
 
 <script src="combi.js"></script>
@@ -116,13 +123,49 @@ const felt = $('felt');
 const objs = [];
 
 function lay() {
-  const w = Math.max(240, window.innerWidth - 372 - 28);
-  const h = Math.max(240, window.innerHeight - 28);
+  // Телефон в вертикальном положении: поле сверху во всю ширину, панель под ним,
+  // страница прокручивается вниз. Иначе — поле слева, панель справа.
+  const portrait = window.innerHeight > window.innerWidth;
+  const w = Math.max(240, portrait ? window.innerWidth - 28 : window.innerWidth - 372 - 28);
+  const h = Math.max(260, portrait ? Math.round(window.innerHeight * 0.44) : window.innerHeight - 28);
   felt.style.width = w + 'px';
   felt.style.height = h + 'px';
-  return { w: w - S, h: h - S };
+  const f = { w: w - S, h: h - S };
+  for (let i = 0; i < objs.length; i++) {           // после поворота экрана кубики могут оказаться вне поля
+    const o = objs[i];
+    if (o.x > f.w) o.x = f.w; else if (o.x < 0) o.x = 0;
+    if (o.y > f.h) o.y = f.h; else if (o.y < 0) o.y = 0;
+  }
+  return f;
 }
-function dockSpots() { const out = []; for (let i = 0; i < 5; i++) out.push({ x: 12 + i * (S + 12), y: 12 }); return out; }
+// места для кубиков так, чтобы они влезали в поле: на узком экране — в несколько рядов
+function homeSpots(n) {
+  const f = lay();
+  const stepX = S + 26, stepY = S + 22, usable = f.w + S;
+  const cols = Math.max(1, Math.floor((usable - 12 + 26) / stepX));
+  const rows = Math.ceil(n / cols);
+  const y0 = Math.max(10, (f.h - (rows - 1) * stepY) / 2);
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const row = Math.floor(i / cols), col = i % cols;
+    const inRow = Math.min(cols, n - row * cols);
+    const w = (inRow - 1) * stepX + S;
+    const left = Math.max(6, (usable - w) / 2);
+    out.push({ x: Math.min(left + col * stepX, f.w), y: y0 + row * stepY });
+  }
+  return out;
+}
+function dockSpots() {
+  const f = lay();
+  const stepX = S + 12, stepY = S + 16, usable = f.w + S;
+  const cols = Math.max(1, Math.floor(usable / stepX));
+  const out = [];
+  for (let i = 0; i < 5; i++) {
+    const row = Math.floor(i / cols), col = i % cols;
+    out.push({ x: 12 + col * stepX, y: 12 + row * stepY });
+  }
+  return out;
+}
 
 function pipsHtml(v, joker) {
   let h = '';
@@ -132,6 +175,7 @@ function pipsHtml(v, joker) {
 
 function build() {
   const f = lay();
+  const home = homeSpots(5);
   for (let i = 0; i < 5; i++) {
     const c = document.createElement('div');
     c.className = 'cube' + (i === JOKER ? ' joker' : '');
@@ -146,7 +190,7 @@ function build() {
     }
     c.onclick = () => toggle(i);
     felt.appendChild(c);
-    objs.push({ el:c, faces, x: 30 + i * (S + 26), y: f.h * 0.4, vx:0, vy:0, m: targetMat(1), docked:false, slot:i, settled:false });
+    objs.push({ el:c, faces, x: home[i].x, y: home[i].y, vx:0, vy:0, m: targetMat(1), docked:false, slot:i, settled:false });
     showFlat(i);
   }
   sync();
@@ -355,9 +399,10 @@ function sync() {
 function newSeries() {
   throwNo = 0; picked = [false, false, false, false, false]; phase = 'idle';
   const f = lay();
+  const home = homeSpots(5);
   objs.forEach((o, i) => {
     o.docked = false; o.slot = i; o.dx = o.dy = undefined; o.vx = o.vy = 0; o.entered = true;
-    o.x = 30 + i * (S + 26); o.y = f.h * 0.4;
+    o.x = home[i].x; o.y = home[i].y;
     o.el.classList.remove('hide');
     o.settled = true; showFlat(i);
   });

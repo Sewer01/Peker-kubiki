@@ -216,3 +216,14 @@ button.danger{background:#3a1f22;border-color:#6b3236;color:#ffc9c9;margin-top:a
 /* выбор игрока для первого броска */
 .who{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
 .who button{flex:1 1 40%;min-width:120px;font-size:16px;padding:12px}
+
+/* узкий экран: колонка названий уже, ячейки шире — иначе цифры не влезают */
+@media (max-width: 760px){
+  .board{width:max-content;min-width:100%}
+  .board th.rowhead{width:98px;padding:4px 6px;font-size:14px}
+  .board thead th{padding:5px 4px;font-size:15px}
+  .board td.cell{min-width:56px;font-size:17px}
+  .board tr.premia th,.board tr.premia td{font-size:16px}
+  .board tr.total td,.board tr.total th{font-size:16px}
+  .board tr.grand td,.board tr.grand th{font-size:17px}
+}
