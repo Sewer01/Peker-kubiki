@@ -366,6 +366,7 @@ function newSeries() {
 }
 
 function send(c) {
+  if (window.parent !== window) { try { window.parent.postMessage(c, '*'); } catch (e) { } }   // режим слоя
   const msg = { type: 'dice-write', rid: c.rid, value: c.isX ? 0 : c.value, isX: !!c.isX, t: Date.now() };
   if (window.opener) { window.opener.postMessage(msg, '*'); $('hint').textContent = 'Записано, ход переходит.'; return; }
   try { localStorage.setItem('kubiki-dice-cmd', JSON.stringify(msg)); } catch (e) { }
@@ -390,6 +391,23 @@ $('rollSel').onclick = () => { const w = (i) => picked[i]; startRoll(w); };
 window.addEventListener('resize', () => { const f = lay(); objs.forEach((o, i) => { if (!o.docked) { o.x = Math.max(0, Math.min(f.w, o.x)); o.y = Math.min(f.h, o.y); } if (o.settled) showFlat(i); }); });
 
 build(); step();
+
+// В приложении страница живёт слоем внутри таблицы: свайп в любую сторону возвращает к таблице.
+if (window.parent !== window) {
+  let sx = 0, sy = 0, st = 0;
+  addEventListener('touchstart', (e) => { const t = e.changedTouches[0]; sx = t.clientX; sy = t.clientY; st = Date.now(); }, { passive: true });
+  addEventListener('touchend', (e) => {
+    const t = e.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy;
+    if (Date.now() - st < 700 && Math.abs(dx) > 80 && Math.abs(dx) > 1.6 * Math.abs(dy)) {
+      try { window.parent.postMessage({ type: 'dice-close' }, '*'); } catch (err) { }
+    }
+  }, { passive: true });
+  const back = document.createElement('button');
+  back.textContent = '← таблица';
+  back.style.cssText = 'position:fixed;left:10px;bottom:10px;z-index:9;padding:10px 16px;border-radius:10px;border:1px solid #3a5a4c;background:#1b2c25;color:#cfe0d6;font-size:15px';
+  back.onclick = () => { try { window.parent.postMessage({ type: 'dice-close' }, '*'); } catch (err) { } };
+  document.body.appendChild(back);
+}
 </script>
 </body>
 </html>
