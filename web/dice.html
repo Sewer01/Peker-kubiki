@@ -16,10 +16,7 @@
        backface-visibility:hidden; box-shadow:inset 0 -6px 12px rgba(0,0,0,.10); }
   .cube.joker .f { border-color:var(--red); border-width:3px; }
   .cube.pick .f { background:#fdf3d8; }
-  .cube.pick::after { content:'переброс'; position:absolute; left:50%; top:-19px; transform:translateX(-50%);
-                      background:var(--gold); color:#20180a; font-size:11px; padding:1px 6px; border-radius:8px; white-space:nowrap; }
-  .cube .jt { position:absolute; left:50%; bottom:-20px; transform:translateX(-50%); background:#b5301f; color:#fff;
-              font-weight:600; font-size:11px; padding:1px 6px; border-radius:8px; white-space:nowrap; }
+  .cube.pick { box-shadow:0 0 0 5px rgba(242,193,78,.55); }
   .pip { border-radius:50%; background:#22362e; visibility:hidden; }
   .pip.on { visibility:visible; }
   .pip.red { background:var(--red); }
@@ -58,7 +55,7 @@
     <button id="rollSel">Бросить выбранные</button>
     <div class="rolls">бросок <b id="throw">—</b> из 3 · очков ×2 <b id="dbl">нет</b> · на переброс: <b id="npick">0</b></div>
     <div class="rolls hint" id="hint">Нажми «Бросить все кубики».</div>
-    <div class="tip">Пятый кубик — джокер: джокером является только его единица, она может стать любым номиналом. После «Бросить выбранные» оставшиеся кубики выстраиваются в ряд слева сверху.</div>
+    <div class="tip">Красная рамка — джокер: джокером является только его единица, она может стать любым номиналом. Жёлтое свечение — кубик отмечен на переброс. После «Бросить выбранные» оставшиеся кубики встают в ряд слева сверху.</div>
     <table><thead><tr><th>строка</th><th class="how">из каких</th><th class="v">очки</th><th></th></tr></thead><tbody id="rows"></tbody></table>
     <div class="sum" id="sum">—</div>
   </div>
@@ -105,7 +102,6 @@ function build() {
     c.className = 'cube' + (i === JOKER ? ' joker' : '');
     let html = '';
     for (let v = 1; v <= 6; v++) html += '<div class="f" style="transform:' + FACE_TF[v] + '">' + pips(v, i === JOKER) + '</div>';
-    if (i === JOKER) html += '<span class="jt">джокер</span>';
     c.innerHTML = html;
     c.onclick = () => toggle(i);
     arena.appendChild(c);
