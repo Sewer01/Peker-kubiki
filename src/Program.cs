@@ -75,6 +75,7 @@ namespace DiceScore
         /// <summary>Значок в трее: окно можно открыть заново, программу — закрыть.</summary>
         sealed class AppContext : ApplicationContext
         {
+            bool toldNoWindow;
             readonly NotifyIcon icon;
             readonly System.Windows.Forms.Timer timer;
             readonly DateTime started = DateTime.Now;
@@ -107,7 +108,8 @@ namespace DiceScore
             {
                 var idle = (DateTime.Now - server.LastSeen).TotalSeconds;
                 if (server.SeenOnce && idle > 45) { Log("страница закрыта — выхожу"); ExitThread(); }
-                else if (!server.SeenOnce && (DateTime.Now - started).TotalSeconds > 180) { Log("окно так и не открылось — выхожу"); ExitThread(); }
+                else if (!server.SeenOnce && !toldNoWindow && (DateTime.Now - started).TotalSeconds > 180)
+                { toldNoWindow = true; Log("окно само не открылось — программа осталась в трее: открой её двойным кликом по значку или пунктом меню"); }
             }
 
             protected override void ExitThreadCore()
