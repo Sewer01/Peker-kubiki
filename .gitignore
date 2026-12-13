@@ -12,3 +12,5 @@ model/
 *.user
 *.apk
 android/app/src/main/assets/model/
+keystore/
+android/keystore.properties

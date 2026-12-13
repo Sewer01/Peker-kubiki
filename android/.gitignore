@@ -4,3 +4,5 @@ local.properties
 app/build/
 .idea/
 *.imlapp/src/main/assets/voice/
+keystore.properties
+../keystore/
