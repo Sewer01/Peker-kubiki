@@ -275,11 +275,17 @@ function step() {
     const speed = Math.hypot(a.vx, a.vy);
     if (speed > 0.05) {                                  // качение: ось перпендикулярна движению
       a.m = mm(rAxis([a.vy / speed, -a.vx / speed, 0], speed / R * (a.entered ? 1 : 1.18)), a.m);
+      if (speed < 2.6) {                                 // на малой скорости нужная грань уже накатывается
+        const C2 = mm(targetMat(dice[i]), invT(a.m));
+        const aa2 = axisAngle(C2);
+        if (aa2.ang > 1 * DEG) a.m = mm(rAxis(aa2.a, aa2.ang * 0.14), a.m);
+      }
       if (a.settled) { a.settled = false; to3d(i); }
     } else if (!a.settled) {
       const C = mm(targetMat(dice[i]), invT(a.m));
       const aa = axisAngle(C);
-      a.m = mm(rAxis(aa.a, aa.ang * 0.16), a.m);
+      turnAfterStop = Math.max(turnAfterStop, Math.round(Math.abs(aa.ang) / DEG));   // временная метрика
+      a.m = mm(rAxis(aa.a, aa.ang * 0.25), a.m);
       if (Math.abs(aa.ang) < 3 * DEG) {                  // встал: показываем только верхнюю грань
         a.m = targetMat(dice[i]);
         a.settled = true;
