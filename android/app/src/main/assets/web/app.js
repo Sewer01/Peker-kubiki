@@ -1379,7 +1379,53 @@ function diceWrite(d) {
   put(pid);
 }
 
+/* ---------------- обновление программы ---------------- */
+/* Оболочка спрашивает GitHub и вызывает onUpdate / onUpdateProgress ниже. */
+function updParts() {
+  return { el: document.getElementById('upd'), txt: document.getElementById('updText'), btn: document.getElementById('updBtn') };
+}
+window.onUpdate = (info) => {
+  const p = updParts();
+  if (!p.el || !info) return;
+  if (info.state === 'found') {
+    const mb = Math.max(1, Math.round((info.size || 0) / 1048576));
+    p.txt.textContent = 'Есть версия ' + info.version + ' — размер ' + mb + ' МБ';
+    p.btn.textContent = 'Скачать и установить'; p.btn.disabled = false;
+    p.el.classList.remove('hidden');
+    speak('вышло обновление ' + info.version);
+  } else if (info.state === 'latest') {
+    p.el.classList.add('hidden'); toast('Обновлений нет');
+  } else if (info.state === 'ready') {
+    p.txt.textContent = 'Скачано и проверено, открываю установку'; p.btn.disabled = true;
+  } else if (info.state === 'error') {
+    p.txt.textContent = info.why === 'signature' ? 'Скачанный файл не подписан нашим ключом — не устанавливаю'
+      : info.why === 'install' ? 'Не открылась установка: разрешите установку из неизвестных источников'
+      : 'Скачивание оборвалось — попробуйте снова';
+    p.btn.textContent = 'Повторить'; p.btn.disabled = false;
+  }
+};
+window.onUpdateProgress = (pct) => {
+  const p = updParts();
+  if (!p.txt) return;
+  p.el.classList.remove('hidden');
+  p.txt.textContent = 'Скачиваю обновление: ' + pct + '%';
+  if (p.btn) { p.btn.textContent = 'Скачиваю…'; p.btn.disabled = true; }
+};
+function initUpdate() {
+  if (!IN_APK) return;
+  const p = updParts();
+  if (p.btn) p.btn.onclick = () => {
+    if (!(window.AndroidBridge && window.AndroidBridge.downloadUpdate)) { toast('Оболочка не поддерживает обновление', true); return; }
+    p.btn.textContent = 'Скачиваю…'; p.btn.disabled = true;
+    window.AndroidBridge.downloadUpdate();
+  };
+  if (p.txt) {
+    p.txt.title = 'Нажми, чтобы снова проверить обновления';
+    p.txt.onclick = () => { if (window.AndroidBridge && window.AndroidBridge.checkUpdate) window.AndroidBridge.checkUpdate(); };
+  }
+}
 function initDice() {
+  initUpdate();
   const b = $('#btnDice');
   if (b) b.onclick = diceOpen;
   // свайп ловит оболочка (GestureDetector): страничный слушатель удваивал переключение

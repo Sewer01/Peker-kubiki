@@ -34,6 +34,8 @@ class MainActivity : Activity() {
     private var diceLoaded = false              // страницу кубиков грузим при первом показе
     private var diceReady = false
     private var pendingDice: String? = null     // что передать кубикам, когда они будут готовы
+    private var pendingUpdate: Updater.Info? = null   // найденная новая версия
+    private var downloading = false
     private var tts: TextToSpeech? = null
     private var voice: VoiceBridge? = null
     private var clips: ClipVoice? = null
@@ -96,6 +98,7 @@ class MainActivity : Activity() {
         }.start()
 
         web.loadUrl("file:///android_asset/web/index.html")
+        checkUpdate(false)                      // молча: если есть новая версия — страница сама предложит
     }
 
     /** Общие настройки страницы: скрипты, хранилище, журнал в logcat, мост под именем [bridgeName]. */
@@ -154,6 +157,40 @@ class MainActivity : Activity() {
 
     fun js(code: String) { web.post { web.evaluateJavascript(code, null) } }
 
+    private fun notifyUpdate(json: String) { js("window.onUpdate && onUpdate(" + quote(json) + ")") }
+
+    /** Спрашивает GitHub про последний релиз. manual = true, когда нажали кнопку. */
+    private fun checkUpdate(manual: Boolean) {
+        val current = try { packageManager.getPackageInfo(packageName, 0).versionName ?: "0" } catch (e: Exception) { "0" }
+        Thread {
+            val info = Updater.check(current)
+            runOnUiThread {
+                if (info == null) { if (manual) notifyUpdate("{\"state\":\"latest\"}"); return@runOnUiThread }
+                pendingUpdate = info
+                notifyUpdate("{\"state\":\"found\",\"version\":\"" + info.version + "\",\"size\":" + info.size + "}")
+            }
+        }.start()
+    }
+
+    /** Скачивает APK, проверяет подпись и запускает установку. */
+    private fun downloadUpdate() {
+        val info = pendingUpdate ?: return
+        if (downloading) return
+        downloading = true
+        Thread {
+            val file = Updater.download(info.url, info.size) { pct ->
+                runOnUiThread { js("window.onUpdateProgress && onUpdateProgress(" + pct + ")") }
+            }
+            val ver = if (file == null) null else Updater.verifyApk(this, file)
+            runOnUiThread {
+                downloading = false
+                if (file == null) { notifyUpdate("{\"state\":\"error\",\"why\":\"download\"}"); return@runOnUiThread }
+                if (ver == null) { notifyUpdate("{\"state\":\"error\",\"why\":\"signature\"}"); return@runOnUiThread }
+                notifyUpdate("{\"state\":\"ready\"}")
+                if (!Updater.install(this)) notifyUpdate("{\"state\":\"error\",\"why\":\"install\"}")
+            }
+        }.start()
+    }
     private fun askMic() {
         if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), 7)
@@ -217,6 +254,12 @@ class MainActivity : Activity() {
         /** Таблица сообщает кубикам, кто ходит, что закрыто и что подсветить. */
         @JavascriptInterface
         fun pushDice(json: String) { runOnUiThread { this@MainActivity.push(json) } }
+
+        @JavascriptInterface
+        fun checkUpdate() { this@MainActivity.checkUpdate(true) }
+
+        @JavascriptInterface
+        fun downloadUpdate() { this@MainActivity.downloadUpdate() }
     }
 
     /** Мост страницы кубиков: пересылает команды в таблицу и умеет закрываться. */
