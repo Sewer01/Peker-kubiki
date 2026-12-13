@@ -1124,7 +1124,7 @@ function paintEngine(s) {
 
 function showTab(name) {
   $$('.tabs button[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
-  ['players', 'rows', 'rules', 'mic'].forEach(t => { const el = $('#tab-' + t); if (el) el.classList.toggle('hidden', t !== name); });
+  ['players', 'rows', 'rules', 'mic', 'about'].forEach(t => { const el = $('#tab-' + t); if (el) el.classList.toggle('hidden', t !== name); });
   if (name === 'mic') { try { renderMic(); } catch (e) { $('#micNote').textContent = 'список микрофонов не получен: ' + (e && e.message || e); } }
 }
 
@@ -1423,20 +1423,31 @@ function updParts() {
 window.onUpdate = (info) => {
   const p = updParts();
   if (!p.el || !info) return;
+  if (info.state === 'offline') {
+    updStatus('не удалось проверить: нет связи с GitHub'); showUpdateButton(false);
+    toast('Нет связи — проверить обновление не вышло', true); return;
+  }
   if (info.state === 'found') {
     const mb = Math.max(1, Math.round((info.size || 0) / 1048576));
+    updStatus('есть версия ' + info.version + ' — размер ' + mb + ' МБ, нажми «Обновить»'); showUpdateButton(true);
     p.txt.textContent = 'Есть версия ' + info.version + ' — размер ' + mb + ' МБ';
     p.btn.textContent = 'Скачать и установить'; p.btn.disabled = false;
     p.el.classList.remove('hidden');
     speak('вышло обновление ' + info.version);
   } else if (info.state === 'latest') {
+    updStatus('обновлений нет'); showUpdateButton(false);
     p.el.classList.add('hidden'); toast('Обновлений нет');
   } else if (info.state === 'ready') {
+    updStatus('скачано и проверено, открываю установку'); showUpdateButton(false);
     p.txt.textContent = 'Скачано и проверено, открываю установку'; p.btn.disabled = true;
   } else if (info.state === 'error') {
+    updStatus(info.why === 'signature' ? 'файл не подписан нашим ключом — не устанавливаю'
+      : info.why === 'install' ? 'не открылась установка: разрешите установку из неизвестных источников'
+        : 'скачивание оборвалось — попробуйте снова');
+    showUpdateButton(true);
     p.txt.textContent = info.why === 'signature' ? 'Скачанный файл не подписан нашим ключом — не устанавливаю'
       : info.why === 'install' ? 'Не открылась установка: разрешите установку из неизвестных источников'
-      : 'Скачивание оборвалось — попробуйте снова';
+        : 'Скачивание оборвалось — попробуйте снова';
     p.btn.textContent = 'Повторить'; p.btn.disabled = false;
   }
 };
@@ -1447,7 +1458,50 @@ window.onUpdateProgress = (pct) => {
   p.txt.textContent = 'Скачиваю обновление: ' + pct + '%';
   if (p.btn) { p.btn.textContent = 'Скачиваю…'; p.btn.disabled = true; }
 };
-function initUpdate() {
+let updCurrent = '';
+function updStatus(text) { const el = $('#aboutUpd'); if (el) el.textContent = text; }
+function showUpdateButton(show) { const b = $('#btnDoUpdate'); if (b) b.classList.toggle('hidden', !show); }
+function appVersion() {
+  if (window.AndroidBridge && window.AndroidBridge.version) { try { return window.AndroidBridge.version() || ''; } catch (e) { } }
+  return updCurrent;
+}
+function paintVersion() {
+  const v = appVersion();
+  const h = $('#verLabel'); if (h) h.textContent = v ? 'версия ' + v : '';
+  const a = $('#aboutVer'); if (a) a.textContent = v || '—';
+}
+function bindAbout() {
+  paintVersion();
+  const apk = !!(window.AndroidBridge || window.kubikiApk);
+  const check = $('#btnCheckUpdate');
+  if (check) check.onclick = () => {
+    updStatus('проверяю…'); showUpdateButton(false);
+    if (apk && window.AndroidBridge && window.AndroidBridge.checkUpdate) { window.AndroidBridge.checkUpdate(); return; }
+    pcCheck();
+  };
+  const doIt = $('#btnDoUpdate');
+  if (doIt) doIt.onclick = () => {
+    if (apk && window.AndroidBridge && window.AndroidBridge.downloadUpdate) { window.AndroidBridge.downloadUpdate(); return; }
+    pcUpdate();
+  };
+}
+async function pcCheck() {
+  try {
+    const r = await fetch('/api/update');
+    if (!r.ok) { updStatus('не удалось: сервер ответил ' + r.status); return; }
+    const u = await r.json();
+    updCurrent = u.current || ''; paintVersion();
+    if (u.available) { updStatus('есть версия ' + u.version + ' — нажми «Обновить»'); showUpdateButton(true); }
+    else { updStatus('обновлений нет, стоит ' + u.current); showUpdateButton(false); }
+  } catch (e) { updStatus('не удалось проверить: нет связи'); }
+}
+async function pcUpdate() {
+  updStatus('устанавливаю…');
+  try { const res = await fetch('/api/update', { method: 'POST' }); const j = await res.json(); updStatus(j.message || 'устанавливаю'); }
+  catch (e) { updStatus('не получилось начать установку'); }
+}function initUpdate() {
+  paintVersion();
+  bindAbout();
   if (!IN_APK) return;
   const p = updParts();
   if (p.btn) p.btn.onclick = () => {
@@ -1481,7 +1535,7 @@ async function boot() {
   buildChips(); bind(); render(); renderSettings(); initDice();
   $('#chkTts').checked = state.voice.tts !== false;
   $('#chkWake').checked = state.voice.wake !== false;
-  setTimeout(() => { checkUpdate(); }, 4000);
+  setTimeout(() => { checkUpdate(); paintVersion(); }, 4000);
   Voice.init({
     text: (t) => {
       $('#heardText').textContent = t;

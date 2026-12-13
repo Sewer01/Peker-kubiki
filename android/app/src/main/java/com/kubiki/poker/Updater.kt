@@ -41,9 +41,13 @@ object Updater {
     }
 
     /** Спрашивает GitHub о последнем релизе. Вызывать из фонового потока. */
+    /** Почему проверка не удалась: "network" — GitHub недоступен, "" — обновлений нет. */
+    @Volatile var lastWhy: String = ""
+
     fun check(currentVersion: String): Info? {
+        lastWhy = ""
         return try {
-            val body = fetch(API, null) ?: return null
+            val body = fetch(API, null) ?: run { lastWhy = "network"; return null }
             val json = JSONObject(body)
             val tag = json.optString("tag_name").removePrefix("v")
             if (tag.isEmpty() || !newer(tag, currentVersion)) return null
@@ -54,7 +58,7 @@ object Updater {
                 if (a.optString("name") == APK_ASSET) { url = a.optString("browser_download_url"); size = a.optLong("size"); break }
             }
             if (url.isEmpty()) null else Info(tag, url, size)
-        } catch (e: Exception) { Log.w(TAG, "проверка обновления не удалась: " + e.message); null }
+        } catch (e: Exception) { Log.w(TAG, "проверка обновления не удалась: " + e.message); lastWhy = "network"; null }
     }
 
     /** Скачивает APK с прогрессом в процентах. Вызывать из фонового потока. */

@@ -15,7 +15,7 @@
   <div class="brand">
     <span class="dice">⚄</span>
     <div>
-      <b>Покер на кубиках</b>
+      <b>Покер на кубиках <span id="verLabel" class="ver"></span></b>
       <small id="partyLabel">партия 1</small>
     </div>
   </div>
@@ -140,8 +140,18 @@
       <button data-tab="rows">Поля</button>
       <button data-tab="rules">Правила и премии</button>
       <button data-tab="mic">Микрофон</button>
+      <button data-tab="about">Программа</button>
       <button id="btnSetClose" class="ok right">Готово</button>
     </div>
+      <div class="tab hidden" id="tab-about">
+        <p class="note">Версия программы: <b id="aboutVer">—</b></p>
+        <div class="row">
+          <button id="btnCheckUpdate" type="button">Проверить обновление</button>
+          <button id="btnDoUpdate" type="button" class="ok hidden">Обновить</button>
+        </div>
+        <p id="aboutUpd" class="note">Ещё не проверял.</p>
+        <p class="note">Нужен интернет. Если связь есть, программа сама сообщит о новой версии; здесь можно проверить вручную и установить.</p>
+      </div>
 
     <div class="tab" id="tab-players">
       <div id="playerList" class="set-list"></div>

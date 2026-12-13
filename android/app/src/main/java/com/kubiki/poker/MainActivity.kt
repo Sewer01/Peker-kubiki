@@ -163,7 +163,7 @@ class MainActivity : Activity() {
 
     fun js(code: String) { web.post { web.evaluateJavascript(code, null) } }
 
-    private fun notifyUpdate(json: String) { js("window.onUpdate && onUpdate(" + quote(json) + ")") }
+    private fun notifyUpdate(json: String) { js("window.onUpdate && onUpdate(" + json + ")") }
 
     /** Спрашивает GitHub про последний релиз. manual = true, когда нажали кнопку. */
     private fun checkUpdate(manual: Boolean) {
@@ -171,7 +171,10 @@ class MainActivity : Activity() {
         Thread {
             val info = Updater.check(current)
             runOnUiThread {
-                if (info == null) { if (manual) notifyUpdate("{\"state\":\"latest\"}"); return@runOnUiThread }
+                if (info == null) {
+                    if (manual) notifyUpdate(if (Updater.lastWhy == "network") "{\"state\":\"offline\"}" else "{\"state\":\"latest\"}")
+                    return@runOnUiThread
+                }
                 pendingUpdate = info
                 notifyUpdate("{\"state\":\"found\",\"version\":\"" + info.version + "\",\"size\":" + info.size + "}")
             }
@@ -263,6 +266,9 @@ class MainActivity : Activity() {
         /** Таблица сообщает кубикам, кто ходит, что закрыто и что подсветить. */
         @JavascriptInterface
         fun pushDice(json: String) { runOnUiThread { this@MainActivity.push(json) } }
+
+        @JavascriptInterface
+        fun version(): String = try { packageManager.getPackageInfo(packageName, 0).versionName ?: "?" } catch (e: Exception) { "?" }
 
         @JavascriptInterface
         fun checkUpdate() { this@MainActivity.checkUpdate(true) }
