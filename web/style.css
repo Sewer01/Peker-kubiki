@@ -218,11 +218,11 @@ button.danger{background:#3a1f22;border-color:#6b3236;color:#ffc9c9;margin-top:a
 .who button{flex:1 1 40%;min-width:120px;font-size:16px;padding:12px}
 
 /* узкий экран: колонка названий уже, ячейки шире — иначе цифры не влезают */
-@media (max-width: 760px){
+@media (max-width: 1024px){
   .board{width:max-content;min-width:100%}
   .board th.rowhead{width:58px;padding:3px 4px;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .board thead th{padding:5px 4px;font-size:15px}
-  .board td.cell{min-width:56px;font-size:17px}
+  .board td.cell{width:62px;min-width:62px;font-size:17px}
   .board tr.premia th,.board tr.premia td{font-size:16px}
   .board tr.total td,.board tr.total th{font-size:16px}
   .board tr.grand td,.board tr.grand th{font-size:17px}
