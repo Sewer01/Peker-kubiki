@@ -18,9 +18,14 @@ const Voice = (() => {
   // В приложении на Android речевой движок может не знать русский: сообщаем сразу,
   // иначе человеку кажется, что озвучка просто сломалась.
   let ttsNote = '';
+  let apkModel = null;
+  // Приложение на Android присылает события сразу после запуска страницы — поэтому все
+  // обработчики заводим заранее, а не в момент нажатия «Слушать».
   if (window.AndroidBridge && window.AndroidBridge.talk) {
     window.AndroidVoice = Object.assign(window.AndroidVoice || {}, {
-      onTts: (ok) => { ttsNote = ok ? '' : 'нет русского голоса для озвучки'; cb.state({ listening, engine, mode, note: note || ttsNote, hasSR, hasServer, deviceId }); }
+      onTts: (ok) => { ttsNote = ok ? '' : 'нет русского голоса для озвучки'; cb.state({ listening, engine, mode, note: note || ttsNote, hasSR, hasServer, deviceId }); },
+      onModel: (ok) => { apkModel = ok; if (!ok) setState('в приложении нет модели распознавания'); else if (!listening) setState('модель готова'); },
+      onState: () => { }, onPartial: () => { }, onText: () => { }, onError: () => { }
     });
   }
   let sr = null, srRestart = null;
