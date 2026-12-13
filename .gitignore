@@ -14,3 +14,6 @@ model/
 android/app/src/main/assets/model/
 keystore/
 android/keystore.properties
+
+# снимки экрана локальных проверок
+tools/*.png
