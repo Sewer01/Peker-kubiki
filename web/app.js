@@ -1194,6 +1194,7 @@ function bind() {
   bindRules();
   bindMic();
   bindAbout();
+  setTimeout(() => { if (serverOk) pcCheck(); else paintVersion(); }, 3500);
   document.addEventListener('keydown', e => {
     if (e.target && /INPUT|TEXTAREA/.test(e.target.tagName)) return;
     if (!$('#setOverlay').classList.contains('hidden')) { if (e.key === 'Escape') $('#btnSetClose').click(); return; }
