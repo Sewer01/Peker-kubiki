@@ -452,11 +452,10 @@ function step() {
     if (phase !== 'idle' && !a.docked && speed > 1.2) {   // каждый катящийся кубик щёлкает своим голосом
       const nowMs = performance.now();
       if (nowMs >= rollNext[i]) {
-        // у throw2 хвоста нет — весь его звук в ударе, поэтому для катания берём throw1 и throw3
         // катение играет нормализованными хвостами roll1/roll3 — громкость кубиков ровная
         playSample(i % 2 ? 'roll3' : 'roll1', Math.min(1, 0.55 + speed * 0.05),
-          (a.sndRate || 1) * (0.66 + Math.random() * 0.1), Math.random() * 0.25);
-                rollNext[i] = nowMs + 130 + 260 * (1 - Math.min(1, speed / 10)) + Math.random() * 90;
+          (a.sndRate || 1) * (0.66 + Math.random() * 0.1), Math.random() * 0.08);
+                rollNext[i] = nowMs + 90 + 170 * (1 - Math.min(1, speed / 10)) + Math.random() * 60;
       }
     }
     if (speed > 0.05) {                                  // качение: ось перпендикулярна движению
