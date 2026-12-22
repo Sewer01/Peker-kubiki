@@ -80,6 +80,7 @@
     <table><thead><tr><th>строка</th><th class="how">из каких</th><th class="v">очки</th><th></th></tr></thead><tbody id="rows"></tbody></table>
     <div class="sum" id="sum">—</div>
     <div class="tip">Красная рамка — джокер: джокером является только его единица. Жёлтый кубик выбран на переброс. Жёлтая строка списка — нужна в первой незаполненной колонке (когда в ней осталось не больше 3 клеток), красная — закрывает строку, это последняя клетка перед премией.</div>
+    <div class="tip" id="sfxDbg"></div>
   </div>
 
 <script src="combi.js"></script>
@@ -173,7 +174,11 @@ function audio() {
       list.forEach(x => { if (x) sfx[x[0]] = x[1]; });
       if (sfx.throw1 && sfx.throw3) {
         const r1 = tailRms(sfx.throw1, 0.2, 0.55), r3 = tailRms(sfx.throw3, 0.18, 0.5);
-        if (r1 > 0 && r3 > 0) sfxBal = { throw1: Math.min(4, r3 / r1), throw3: 1 };
+        if (r1 > 0 && r3 > 0) {
+          sfxBal = { throw1: Math.min(9, (r3 / r1) * 1.4), throw3: 1 };   // ×1,4: редкие щелчки слух слышит тише равного по замеру непрерывного шума
+          const dbg = document.getElementById('sfxDbg');
+          if (dbg) dbg.textContent = 'баланс катения: ' + [0, 1, 2, 3, 4].map(i => (i + 1) + '-й ' + (i % 2 ? 't3' : 't1') + ' ×' + (sfxBal[i % 2 ? 'throw3' : 'throw1']).toFixed(1) + ' тон ' + (0.9 + i * 0.05).toFixed(2)).join(' · ');
+        }
       }
     });
   }
@@ -206,7 +211,7 @@ function clack(strength) {
   lastClack = now;
   const names = ['throw1', 'throw2', 'throw3'];
   playSample(names[Math.floor(Math.random() * names.length)],
-    Math.min(0.4, 0.15 + strength * 0.03), 0.78 + Math.random() * 0.2);
+    Math.min(0.35, 0.12 + strength * 0.03), 0.78 + Math.random() * 0.2);
 }
 function lay() {
   // Телефон в вертикальном положении: поле сверху во всю ширину, панель под ним,
