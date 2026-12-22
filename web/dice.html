@@ -175,6 +175,7 @@ function audio() {
   return AC;
 }
 function playSample(name, vol, rate) {
+  if (!sndOn) return;                          // кнопка глушит звук, даже когда контекст уже создан
   const ac = AC; if (!ac || !sfx || !sfx[name]) return;
   const src = ac.createBufferSource(); src.buffer = sfx[name];
   src.playbackRate.value = rate || 1;
