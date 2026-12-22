@@ -175,9 +175,37 @@ function audio() {
       if (sfx.throw1 && sfx.throw3) {
         const r1 = tailRms(sfx.throw1, 0.2, 0.55), r3 = tailRms(sfx.throw3, 0.18, 0.5);
         if (r1 > 0 && r3 > 0) {
-          sfxBal = { throw1: Math.min(9, (r3 / r1) * 1.4), throw3: 1 };   // ×1,4: редкие щелчки слух слышит тише равного по замеру непрерывного шума
-          const dbg = document.getElementById('sfxDbg');
-          if (dbg) dbg.textContent = 'баланс катения: ' + [0, 1, 2, 3, 4].map(i => (i + 1) + '-й ' + (i % 2 ? 't3' : 't1') + ' ×' + (sfxBal[i % 2 ? 'throw3' : 'throw1']).toFixed(1) + ' тон ' + (0.9 + i * 0.05).toFixed(2)).join(' · ');
+          // хвосты приводим к одной громкости ЗАРАНЕЕ, отдельными буферами катения:
+          // когда громкость крутится множителем при игре, он упирается в потолок 1
+          // и тихий образец не вытягивается — поэтому нормализуем сам звук
+          const mkRoll = (buf, from, k) => {
+            const d = buf.getChannelData(0), sr = buf.sampleRate;
+            const a = Math.floor(from * sr);
+            const out = AC.createBuffer(1, d.length - a, sr);
+            const o = out.getChannelData(0);
+            for (let i = a; i < d.length; i++) o[i - a] = Math.max(-1, Math.min(1, d[i] * k));
+            return out;
+          };
+          sfx.roll1 = mkRoll(sfx.throw1, 0.16, (r3 / r1) * 1.4);   // тихий подтянут к эталонному
+          sfx.roll3 = mkRoll(sfx.throw3, 0.16, 1);
+          const meas = (i) => new Promise((res) => {
+            try {
+              const oc = new OfflineAudioContext(1, Math.round(0.25 * 44100), 44100);
+              const src = oc.createBufferSource(); src.buffer = i % 2 ? sfx.roll3 : sfx.roll1;
+              src.playbackRate.value = (0.9 + i * 0.05) * 0.71;
+              const g = oc.createGain(); g.gain.value = Math.min(1, 0.55 + 6 * 0.05);
+              src.connect(g); g.connect(oc.destination); src.start(0, 0.1);
+              oc.startRendering().then((rb) => {
+                const d = rb.getChannelData(0); let s = 0, p = 0;
+                for (let j = 0; j < d.length; j++) { const v = Math.abs(d[j]); s += d[j] * d[j]; if (v > p) p = v; }
+                res(Math.sqrt(s / d.length).toFixed(3) + '/' + p.toFixed(2));
+              });
+            } catch (e) { res('?'); }
+          });
+          Promise.all([0, 1, 2, 3, 4].map(meas)).then((ms) => {
+            const dbg = document.getElementById('sfxDbg');
+            if (dbg) dbg.textContent = 'замер катения по одному (RMS/пик): ' + ms.map((m, i) => (i + 1) + '-й ' + m).join(' · ');
+          });
         }
       }
     });
@@ -425,11 +453,10 @@ function step() {
       const nowMs = performance.now();
       if (nowMs >= rollNext[i]) {
         // у throw2 хвоста нет — весь его звук в ударе, поэтому для катания берём throw1 и throw3
-        const tails = [['throw1', 0.2], ['throw3', 0.18]];
-        const tl = tails[i % 2];
-        playSample(tl[0], Math.min(1, (0.25 + speed * 0.03) * 3.2 * (sfxBal[tl[0]] || 1)),   // хвост тише удара — компенсируем, тихие хвосты ещё и выравниваем
-          (a.sndRate || 1) * (0.66 + Math.random() * 0.1), tl[1] + Math.random() * 0.06);
-        rollNext[i] = nowMs + 130 + 260 * (1 - Math.min(1, speed / 10)) + Math.random() * 90;
+        // катение играет нормализованными хвостами roll1/roll3 — громкость кубиков ровная
+        playSample(i % 2 ? 'roll3' : 'roll1', Math.min(1, 0.55 + speed * 0.05),
+          (a.sndRate || 1) * (0.66 + Math.random() * 0.1), Math.random() * 0.25);
+                rollNext[i] = nowMs + 130 + 260 * (1 - Math.min(1, speed / 10)) + Math.random() * 90;
       }
     }
     if (speed > 0.05) {                                  // качение: ось перпендикулярна движению
