@@ -193,7 +193,7 @@ function clack(strength) {
   lastClack = now;
   const names = ['throw1', 'throw2', 'throw3'];
   playSample(names[Math.floor(Math.random() * names.length)],
-    Math.min(0.7, 0.3 + strength * 0.04), 0.78 + Math.random() * 0.2);
+    Math.min(0.4, 0.15 + strength * 0.03), 0.78 + Math.random() * 0.2);
 }
 function lay() {
   // Телефон в вертикальном положении: поле сверху во всю ширину, панель под ним,
@@ -407,7 +407,7 @@ function step() {
       const nowMs = performance.now();
       if (nowMs >= rollNext[i]) {
         const names = ['throw1', 'throw2', 'throw3'];
-        playSample(names[i % 3], Math.min(0.35, 0.1 + speed * 0.02),
+        playSample(names[i % 3], Math.min(0.6, 0.25 + speed * 0.03),
           (a.sndRate || 1) * (0.66 + Math.random() * 0.1), 0.14);   // хвост катания без первоначального удара
         rollNext[i] = nowMs + 130 + 260 * (1 - Math.min(1, speed / 10)) + Math.random() * 90;
       }
@@ -428,7 +428,6 @@ function step() {
         a.m = targetMat(dice[i]);
         a.settled = true;
         showFlat(i);
-        clack(3);                                        // тихий стук UP
       }
     }
     if (!a.settled) {
