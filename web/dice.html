@@ -296,6 +296,7 @@ function toggle(i) {
 function startRoll(willRoll) {
   if (phase !== 'idle') return;
   audio();                                           // открываем звук по нажатию кнопки — это жест пользователя
+  if (!sndOn) $('hint').textContent = 'Звук выключен кнопкой «звук» — включи, иначе кубики молчат.';
   if (throwNo >= 3) { $('hint').textContent = 'Три броска сыграны — записывай комбинацию.'; return; }
   phase = 'vanish';
   const keep = [], go = [];
